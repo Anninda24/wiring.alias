@@ -1,0 +1,161 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+/* shadcn/ui's shared variants (data-open, data-disabled, …) used by the generated components. */
+@import "shadcn/tailwind.css";
+/* Every design value lives in the token file; this file only wires the tokens into Tailwind. */
+@import "../styles/tokens.css";
+
+/* `dark:` utilities apply inside <html class="dark">, which next-themes sets. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Map the theme variables to Tailwind utilities (`bg-card`, `text-muted-foreground`, …). `inline`
+   keeps the `var()` reference, so the utilities follow the theme class at runtime. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-channel-website: var(--channel-website);
+  --color-channel-whatsapp: var(--channel-whatsapp);
+  --color-channel-messenger: var(--channel-messenger);
+  --color-channel-instagram: var(--channel-instagram);
+  --color-link: var(--link);
+  --color-ring: var(--ring);
+  --color-border: var(--border);
+  --color-input: var(--input);
+
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    @apply bg-background font-sans text-foreground antialiased;
+    /* Stops iOS from enlarging text on rotation. */
+    text-size-adjust: 100%;
+  }
+
+  /* One focus style for everything: a solid ring-coloured outline (3:1 or more in both themes,
+     see test/contrast.test.ts). Outlines also survive Windows high-contrast mode. */
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* Sleek, low-profile scrollbars (no chunky native arrows) for compact panels like the mini chat. */
+.scrollbar-subtle {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.scrollbar-subtle:hover,
+.scrollbar-subtle:focus-within {
+  scrollbar-color: var(--color-border) transparent;
+}
+
+.scrollbar-subtle::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.scrollbar-subtle::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scrollbar-subtle::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: transparent;
+}
+
+.scrollbar-subtle:hover::-webkit-scrollbar-thumb,
+.scrollbar-subtle:focus-within::-webkit-scrollbar-thumb {
+  background-color: var(--color-border);
+}
+
+.scrollbar-subtle::-webkit-scrollbar-button {
+  display: none;
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* Subtle floating chat launcher motion (disabled automatically by prefers-reduced-motion below). */
+@keyframes chat-launcher-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes chat-launcher-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  70% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+.animate-chat-float {
+  animation: chat-launcher-float 3s ease-in-out infinite;
+}
+
+.animate-chat-ring {
+  animation: chat-launcher-ring 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* Calm motion: respect the operating system's "reduce motion" setting everywhere. Unlayered, so it
+   wins over Tailwind's layered utilities without !important. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+    scroll-behavior: auto;
+  }
+}

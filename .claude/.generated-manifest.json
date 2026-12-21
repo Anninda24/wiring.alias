@@ -1,0 +1,32 @@
+{
+  "generatedBy": "scripts/sync-agent-config.mjs",
+  "files": [
+    ".claude/rules/contracts.md",
+    ".claude/rules/security.md",
+    ".claude/rules/testing.md",
+    ".claude/rules/web.md",
+    ".claude/skills/pre-pr-check/SKILL.md",
+    ".claude/skills/task/SKILL.md",
+    ".claude/skills/task/review-checklist.md",
+    ".claude/skills/test-suite/SKILL.md",
+    ".claude/skills/write-adr/SKILL.md",
+    "CLAUDE.md",
+    "apps/api/CLAUDE.md",
+    "apps/api/src/modules/authn/CLAUDE.md",
+    "apps/api/src/modules/authz/CLAUDE.md",
+    "apps/api/src/modules/briefs/CLAUDE.md",
+    "apps/api/src/modules/campaigns/CLAUDE.md",
+    "apps/api/src/modules/conversations/CLAUDE.md",
+    "apps/api/src/modules/creatives/CLAUDE.md",
+    "apps/api/src/modules/facts/CLAUDE.md",
+    "apps/api/src/modules/platform-admin/CLAUDE.md",
+    "apps/api/src/modules/publishing/CLAUDE.md",
+    "apps/api/src/modules/tenancy/CLAUDE.md",
+    "apps/web/CLAUDE.md",
+    "apps/web/src/components/CLAUDE.md",
+    "apps/web/src/lib/data/CLAUDE.md",
+    "apps/web/src/mocks/CLAUDE.md",
+    "packages/config/CLAUDE.md",
+    "packages/contracts/CLAUDE.md"
+  ]
+}
