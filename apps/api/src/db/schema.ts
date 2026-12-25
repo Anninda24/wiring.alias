@@ -35,6 +35,7 @@ export {
   creativeBoardFolders,
   creativeBoardFolderTextFiles,
   creativeBoardIdeas,
+  creativeMedia,
   creativeSetApprovals,
   creativeSets,
   creatives,
@@ -45,6 +46,10 @@ export {
   factsSchema,
   knowledgeFacts,
 } from '../modules/facts/infrastructure/schema.js';
+export {
+  budgetPlans,
+  plansSchema,
+} from '../modules/plans/infrastructure/schema.js';
 export {
   campaignInsights,
   campaignMetricsSnapshots,

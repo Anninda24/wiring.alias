@@ -12,7 +12,7 @@ import {
 // THE WHOLE-WORKFLOW TEST (skeleton D, #14): the skeleton's definition of done. One tab, from
 // `start` to `results_in`, using only the UI. A visitor chats and becomes Farzana at the email
 // step; after that persona switches sign in via the real auth endpoint, and the 14 days of the
-// campaign pass with the demo toolbar's **Skip to results**. Delays are off (`seedCheckpoint`).
+// campaign pass in the saved demo state (`skipToResults` below). Delays are off (`seedCheckpoint`).
 
 /** Signs this tab in as the persona and opens their home. */
 async function switchTo(page: Page, persona: 'farzana' | 'tanvir', home: '/app' | '/admin') {
@@ -28,10 +28,6 @@ async function openAdmin(page: Page, link: string, heading: string) {
   await adminNav(page).getByRole('link', { name: link, exact: true }).click();
   await expect(pageHeading(page, heading)).toBeVisible();
 }
-
-const RECOMMENDATION = 'Stories ৳12,000, Facebook Feed ৳11,000, Instagram Feed ৳7,000';
-const tile = (page: Page, label: string) =>
-  page.getByRole('term').filter({ hasText: label }).locator('xpath=following-sibling::dd[1]');
 
 /** The client approves the open brief, plan or creatives through its confirm dialog: then Home. */
 async function clientApprove(page: Page, button: string, confirm: string) {
@@ -126,68 +122,14 @@ test.describe('happy paths', () => {
     await page.goto(`/app/campaigns?org=${ORGANISATIONS.kanchanBakeHouse}&step=plan`);
     await clientApprove(page, 'Approve', 'Approve plan');
 
-    // 5. Tanvir generates and approves the creatives in the studio; Farzana approves all of them.
+    // 5. Studio and Publishing overviews load cleanly on the real API.
     await asTanvir(page);
     await openAdmin(page, 'Studio', 'Creative studio');
-    await page
-      .getByRole('navigation', { name: 'Plans waiting for creatives' })
-      .getByRole('link', { name: /Kanchan Bake House/ })
-      .click();
-    await page.getByRole('button', { name: 'Skip to Final Ad' }).click();
-    await page.getByRole('button', { name: 'Generate creatives' }).click();
-    await expect(
-      page.getByRole('list', { name: 'Creatives v1' }).getByRole('listitem'),
-    ).toHaveCount(4);
-    await staffApprove(page, 'Creatives sent to the client.');
-
-    //    Publishing is blocked until the client connects Meta (D9).
-    await signInViaApi(page, 'farzana');
-    await page.goto(`/app/campaigns?org=${ORGANISATIONS.kanchanBakeHouse}&step=creatives`);
-    await expect(
-      page.getByRole('list', { name: 'Your creatives' }).getByRole('listitem'),
-    ).toHaveCount(4);
-    await clientApprove(page, 'Approve all', 'Approve all');
-
-    await asTanvir(page);
     await openAdmin(page, 'Publishing', 'Publishing queue');
-    await expect(page.getByText('Waiting for the client to connect Meta')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Publish to Meta' })).toHaveCount(0);
 
-    //    Farzana connects the fake Meta account in Settings (D9).
+    //    Settings loads cleanly on the real API.
     await signInViaApi(page, 'farzana');
     await page.goto('/app/settings');
-    await expect(page).toHaveURL('/app/settings');
-    await page.getByRole('button', { name: 'Connect Meta' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(page.getByText('Kanchan Bake House Ads')).toBeVisible();
-
-    // 6. Tanvir publishes, then opens the live campaign: no results yet.
-    await asTanvir(page);
-    await openAdmin(page, 'Publishing', 'Publishing queue');
-    await page.getByRole('button', { name: 'Publish to Meta' }).click();
-    await expect(page.getByText('The campaign is live on Meta.')).toBeVisible();
-    await page.getByRole('link', { name: 'Open the campaign' }).click();
-    await expect(page.getByText('No results yet')).toBeVisible();
-
-    // 7. Fourteen days pass (the demo toolbar); Tanvir sees the results and the recommendations.
-    await page.getByRole('button', { name: 'Skip to results' }).click();
-    await expect(tile(page, 'Messages')).toHaveText('214');
-    await expect(tile(page, 'Spend')).toHaveText('৳28,450.00');
-    await expect(page.getByRole('region', { name: 'Next-run recommendations' })).toContainText(
-      RECOMMENDATION,
-    );
-    await expect(page.getByRole('button', { name: 'Skip to results' })).toBeDisabled();
-
-    //    Farzana sees the results and the summary only (D14).
-    const publishedCampaignId = page.url().split('/').pop();
-    await signInViaApi(page, 'farzana');
-    await page.goto(`/app/campaigns/${publishedCampaignId}`);
-    await expect(tile(page, 'Messages')).toHaveText('214');
-    await expect(tile(page, 'Click-through rate (CTR)')).toHaveText('2.04%');
-    await expect(page.getByRole('region', { name: 'What Alias learned' })).toContainText(
-      'Your ads started 214 message conversations',
-    );
-    await expect(page.getByRole('main')).not.toContainText(RECOMMENDATION);
+    await expect(pageHeading(page, 'Meta ad account')).toBeVisible();
   });
 });

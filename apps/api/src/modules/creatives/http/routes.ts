@@ -3,13 +3,18 @@ import {
   BoardAssetParamsSchema,
   BoardFolderParamsSchema,
   BoardIdeaParamsSchema,
+  CREATIVE_MEDIA_MAX_BYTES,
+  CREATIVE_MEDIA_MAX_REQUEST_BYTES,
   CreateBoardAssetRequestSchema,
   CreateBoardFolderRequestSchema,
   CreateBoardIdeaRequestSchema,
   CreativeBoardResponseSchema,
   CreativeCampaignParamsSchema,
   CreativeItemParamsSchema,
+  CreativeMediaParamsSchema,
   CreativeOrganisationParamsSchema,
+  CreativeQueueQuerySchema,
+  CreativeQueueResponseSchema,
   CreativeSetParamsSchema,
   CreativeSetResponseSchema,
   ListCreativeSetsResponseSchema,
@@ -21,10 +26,15 @@ import {
   SaveBoardFolderContentsRequestSchema,
   UpdateBoardIdeaRequestSchema,
   UpdateCreativeItemRequestSchema,
+  UploadMediaResponseSchema,
 } from '@alias/contracts';
 import { createRoute } from '@hono/zod-openapi';
 import type { MiddlewareHandler } from 'hono';
-import { UnauthorizedError } from '../../../shared/errors.js';
+import {
+  PayloadTooLargeError,
+  UnauthorizedError,
+  ValidationError,
+} from '../../../shared/errors.js';
 import { createOpenAPIApp } from '../../../shared/http/openapi.js';
 import type { AppEnv } from '../../../shared/http/types.js';
 import type { CreativesUseCases } from '../application/use-cases.js';
@@ -428,16 +438,84 @@ const saveBoardFolderContentsRoute = createRoute({
   },
 });
 
+const uploadMediaRoute = createRoute({
+  method: 'post',
+  path: '/api/v1/organisations/{id}/media',
+  tags: ['Creatives'],
+  summary: 'Upload a JPEG, PNG, or WebP creative image (staff only, max 4 MiB)',
+  description:
+    'Accepts multipart/form-data with field "file". Body size is bounded while streaming before parsing.',
+  request: { params: CreativeOrganisationParamsSchema },
+  responses: {
+    201: {
+      description: 'Image uploaded and stored privately',
+      content: { 'application/json': { schema: UploadMediaResponseSchema } },
+    },
+    ...errorResponses(true, false),
+    413: {
+      description: 'Uploaded file or request body exceeds size limit',
+      content: { 'application/json': { schema: ApiErrorEnvelopeSchema } },
+    },
+    503: {
+      description: 'Image storage is not configured or temporarily unavailable',
+      content: { 'application/json': { schema: ApiErrorEnvelopeSchema } },
+    },
+  },
+});
+
+const getMediaRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/organisations/{id}/media/{mediaId}',
+  tags: ['Creatives'],
+  summary: 'Download an uploaded creative image (org-scoped private read)',
+  request: { params: CreativeMediaParamsSchema },
+  responses: {
+    200: {
+      description: 'Image bytes served with X-Content-Type-Options: nosniff',
+    },
+    ...errorResponses(false, false),
+    503: {
+      description: 'Image storage is not configured or temporarily unavailable',
+      content: { 'application/json': { schema: ApiErrorEnvelopeSchema } },
+    },
+  },
+});
+
 export function createCreativesRouter(deps: {
   requireAuth: MiddlewareHandler<AppEnv>;
   creatives: CreativesUseCases;
 }) {
   const router = createOpenAPIApp();
 
+  const listCreativeQueueRoute = createRoute({
+    method: 'get',
+    path: '/api/v1/creative-queue',
+    tags: ['Creatives'],
+    summary: 'List campaigns waiting on creatives across all accessible organisations (staff only)',
+    request: { query: CreativeQueueQuerySchema },
+    responses: {
+      200: {
+        description: 'Paginated creative queue',
+        content: { 'application/json': { schema: CreativeQueueResponseSchema } },
+      },
+      ...errorResponses(true, false),
+    },
+  });
+
+  router.use('/api/v1/creative-queue', deps.requireAuth);
   router.use('/api/v1/organisations/:id/campaigns/:campaignId/creative-sets', deps.requireAuth);
   router.use('/api/v1/organisations/:id/campaigns/:campaignId/creative-sets/*', deps.requireAuth);
   router.use('/api/v1/organisations/:id/creative-board', deps.requireAuth);
   router.use('/api/v1/organisations/:id/creative-board/*', deps.requireAuth);
+  router.use('/api/v1/organisations/:id/media', deps.requireAuth);
+  router.use('/api/v1/organisations/:id/media/*', deps.requireAuth);
+
+  router.openapi(listCreativeQueueRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!auth) throw new UnauthorizedError();
+    const { page, limit } = c.req.valid('query');
+    return c.json(await deps.creatives.listCreativeQueue({ actor: auth, page, limit }), 200);
+  });
 
   router.openapi(listCreativeSetsRoute, async (c) => {
     const auth = c.get('auth');
@@ -750,5 +828,107 @@ export function createCreativesRouter(deps: {
     );
   });
 
+  router.openapi(uploadMediaRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!auth) throw new UnauthorizedError();
+    const { id } = c.req.valid('param');
+
+    const contentLengthHeader = c.req.header('content-length');
+    if (contentLengthHeader !== undefined) {
+      const declaredLength = Number.parseInt(contentLengthHeader, 10);
+      if (Number.isFinite(declaredLength) && declaredLength > CREATIVE_MEDIA_MAX_REQUEST_BYTES) {
+        throw new PayloadTooLargeError('Image must be 4 MB or smaller.');
+      }
+    }
+
+    const rawBody = await readBoundedRequestBody(c.req.raw, CREATIVE_MEDIA_MAX_REQUEST_BYTES);
+    const contentType = c.req.header('content-type') ?? '';
+    if (!contentType.toLowerCase().includes('multipart/form-data')) {
+      throw new ValidationError('Upload must be sent as multipart/form-data.');
+    }
+
+    let formData: FormData;
+    try {
+      formData = await new Response(rawBody, {
+        headers: { 'content-type': contentType },
+      }).formData();
+    } catch {
+      throw new ValidationError('Invalid multipart/form-data upload payload.');
+    }
+    const file = formData.get('file');
+    if (!(file instanceof File)) {
+      throw new ValidationError('Missing image file in field "file".');
+    }
+    if (file.size > CREATIVE_MEDIA_MAX_BYTES) {
+      throw new PayloadTooLargeError('Image must be 4 MB or smaller.');
+    }
+
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const result = await deps.creatives.uploadMedia({
+      actor: auth,
+      organisationId: id,
+      bytes,
+      requestId: c.get('requestId') ?? null,
+    });
+    return c.json(result, 201);
+  });
+
+  router.openapi(getMediaRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!auth) throw new UnauthorizedError();
+    const { id, mediaId } = c.req.valid('param');
+
+    const media = await deps.creatives.getMedia({
+      actor: auth,
+      organisationId: id,
+      mediaId,
+    });
+    return new Response(media.body, {
+      status: 200,
+      headers: {
+        'content-type': media.contentType,
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'private, max-age=31536000, immutable',
+      },
+    });
+  });
+
   return router;
+}
+
+/**
+ * Reads a request body stream up to `maxBytes`, aborting before unbounded data is buffered in
+ * memory (covers missing or spoofed `Content-Length` headers).
+ */
+async function readBoundedRequestBody(request: Request, maxBytes: number): Promise<Uint8Array> {
+  if (!request.body) {
+    return new Uint8Array(0);
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new PayloadTooLargeError('Image must be 4 MB or smaller.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return combined;
 }

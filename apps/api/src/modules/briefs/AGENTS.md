@@ -43,7 +43,8 @@ concurrent status transitions:
     and `staffApprovedAt` while keeping `staff_review`; without `internalOnly`, moves status to
     `client_review`.
   - Client `owner`/`member` on `client_review` sets `clientDecision: 'approved'`, moves status to
-    `approved`, advances the campaign `stage` to `'plan'`, and appends a `'brief'` `KnowledgeFact`.
+    `approved`, advances the campaign `stage` to `'plan'` via `POST_APPROVAL_CAMPAIGN_STAGE.brief`
+    (`campaigns/index.ts`), and appends a `'brief'` `KnowledgeFact`.
 - `requestBriefChanges` (client `owner`/`member` on `client_review`, non-blank comment required)
   marks the current version `changes_requested` with `clientComment`, generates a deterministic next
   version (`version + 1`) incorporating the feedback, and saves it in `staff_review`.
@@ -62,6 +63,7 @@ within the same transaction.
 
 | Route | Guard | Purpose |
 | --- | --- | --- |
+| `GET /api/v1/brief-queue` | `requireAuth`, `requirePlatformAccess` (staff only) | Paginated queue of campaigns whose latest brief is in `staff_review` across all accessible organisations (`200`, `403` for clients). |
 | `GET /api/v1/organisations/{id}/briefs` | `requireAuth`, `authorizeOrganisation` | List brief versions for `campaignId` ordered by `version ASC`, filtered by Q1 visibility (`200`). |
 | `POST /api/v1/organisations/{id}/briefs` | `requireAuth`, `authorizeOrganisation` (`platform_staff`) | Deterministically generate v1 brief in `staff_review` (`201`, `409` if exists or wrong stage). |
 | `GET /api/v1/organisations/{id}/campaigns/{campaignId}/brief` | `requireAuth`, `authorizeOrganisation` | Get latest brief visible to the caller for a campaign (`200`, `brief: null` when none visible). |

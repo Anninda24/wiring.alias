@@ -512,6 +512,58 @@
         "generateError": "We couldn't generate the brief. Please try again.",
         "generateConflict": "A brief already exists for this campaign.",
         "emptyReadyDescription": "Generate the first campaign brief from captured client and knowledge facts."
+      },
+      "budget": {
+        "loadError": "We couldn't load the budget plan.",
+        "emptyTitle": "No budget plan yet",
+        "emptyReadyDescription": "The brief is approved. Generate the deterministic budget plan for staff review.",
+        "emptyBlockedDescription": "Approve the campaign brief first before generating a budget plan.",
+        "generate": "Generate plan",
+        "generating": "Generating plan…",
+        "generated": "Budget plan v{version} generated for staff review.",
+        "generateError": "We couldn't generate the budget plan. Please try again.",
+        "generateConflict": "A budget plan already exists for this campaign.",
+        "planHeading": "Budget plan v{version}",
+        "openPlanner": "Open planner queue",
+        "totalLabel": "Total budget",
+        "durationLabel": "Duration",
+        "durationValue": "{days, plural, one {# day} other {# days}}",
+        "expectedLabel": "Expected messages",
+        "expectedValue": "{low} to {high} conversations",
+        "splitLabel": "Budget split by placement",
+        "placement": "Placement",
+        "share": "Share",
+        "amount": "Amount",
+        "researchTitle": "Research summary",
+        "findings": "Findings",
+        "competitors": "Competitors",
+        "assumptions": "Assumptions",
+        "answeringFeedbackTitle": "Client feedback on v{version}",
+        "clientCommentTitle": "Client requested changes on v{version}",
+        "openLatestVersion": "Open latest version (v{version})",
+        "olderVersionNotice": "Viewing an older version (v{version}). Only the latest version can be reviewed.",
+        "approveTitle": "Send this plan to the client?",
+        "approveDescription": "{client} will see plan v{version} and can approve or request changes.",
+        "approvedToast": "Plan sent to the client.",
+        "approveError": "The plan wasn't sent. Please try again.",
+        "waitingClient": "Waiting for the client to approve the plan.",
+        "approvedByClient": "Approved by the client. Ready to move to creatives.",
+        "closedByChangeRequest": "Closed after client change request.",
+        "staffApprovedAt": "Staff approved {date}",
+        "clientDecidedAt": "Client decided {date}",
+        "history": {
+          "title": "Plan version history",
+          "count": "{count, plural, one {# version} other {# versions}}",
+          "versionTitle": "Version {version}",
+          "latestBadge": "Latest",
+          "viewingBadge": "Viewing",
+          "inspectVersion": "Inspect version"
+        }
+      },
+      "creatives": {
+        "emptyBlockedDescription": "Approve the campaign budget plan first before generating creatives.",
+        "emptyReadyDescription": "The budget plan is approved. Generate the deterministic v1 creative set for staff review.",
+        "generateConflict": "Creatives can only be generated once after the budget plan is approved."
       }
     },
     "selectClient": "Select client",
@@ -571,6 +623,7 @@
       "assetLabel": "Image name",
       "assetLabelPlaceholder": "e.g. Eid gift box front view",
       "assetImageLabel": "Image",
+      "assetImageRequired": "Upload an image before saving.",
       "assetTagLabel": "Source tag",
       "assetBlankError": "Enter an image name.",
       "tags": {
@@ -680,6 +733,7 @@
   },
   "demoToolbar": {
     "label": "Demo",
+    "themeRegion": "Appearance",
     "hide": "Hide demo tools",
     "show": "Show demo tools",
     "viewAs": "View as",
@@ -1265,6 +1319,16 @@
     "approved": "Plan approved. Alias is making your creatives.",
     "approveError": "Your approval wasn't saved. Please try again.",
     "nextStep": "See your next step",
+    "updatedFromNote": "Updated based on your previous note",
+    "waitingUpdate": "Your feedback was sent. The Alias team is preparing your updated budget plan.",
+    "yourComment": "Your comment",
+    "approvedStatus": "Plan approved. Creative work is ready to begin.",
+    "earlierVersions": "Earlier versions",
+    "versionTitle": "Version {version}",
+    "olderVersionNotice": "Viewing an older version (v{version}). Only the latest version can be reviewed.",
+    "openLatestVersion": "Open latest version (v{version})",
+    "inspectVersion": "Inspect version",
+    "latestBadge": "Latest",
     "requestChanges": {
       "open": "Request changes",
       "title": "Request changes to your budget plan",
@@ -1275,7 +1339,9 @@
       "cancel": "Cancel",
       "send": "Send request",
       "sent": "Your request was sent. Alias is updating your budget plan.",
-      "error": "Your request wasn't sent. Please try again."
+      "error": "Your request wasn't sent. Please try again.",
+      "validationError": "Write what you'd like changed before sending.",
+      "conflictError": "This budget plan can no longer be changed."
     }
   },
   "clientCreatives": {
@@ -1314,6 +1380,11 @@
   },
   "clientSettings": {
     "loadError": "We couldn't load your settings.",
+    "metaLoadError": "We couldn't load the Meta connection.",
+    "retry": "Try again",
+    "noWorkspaceTitle": "No workspace yet",
+    "noWorkspaceDescription": "Create a workspace first to connect Meta or update your business name.",
+    "createWorkspaceAction": "Create workspace",
     "navLabel": "Settings sections",
     "navHeading": "Settings",
     "nav": {
@@ -1327,6 +1398,7 @@
     "notConnected": "Not connected",
     "connectedDescription": "Alias publishes your campaigns on this ad account.",
     "notConnectedDescription": "Connect the Meta ad account of {organisation}. Alias runs your ads on your own account, and can publish only once it is connected.",
+    "memberOnlyReason": "Only workspace owners can connect or disconnect the Meta ad account.",
     "adAccount": "Ad account",
     "adAccountId": "Ad account ID",
     "page": "Facebook Page",
@@ -1339,13 +1411,12 @@
     "disconnected": "Meta ad account disconnected.",
     "disconnectError": "Could not disconnect Meta. Please try again.",
     "businessTitle": "Business details",
-    "businessDescription": "Keep your workspace details up to date for Alias.",
+    "businessDescription": "Rename this workspace. The new name appears across Alias and in your workspace switcher.",
     "businessName": "Business name",
-    "businessCity": "City",
-    "businessIndustry": "Industry",
+    "businessMemberOnlyReason": "Only workspace owners can rename this business.",
     "saveBusiness": "Save changes",
-    "businessSaved": "Business details saved.",
-    "businessSaveError": "Could not save business details. Please try again.",
+    "businessSaved": "Business name updated.",
+    "businessSaveError": "Could not save the business name. Please try again.",
     "appearanceTitle": "Appearance",
     "appearanceDescription": "Choose how Alias looks on this device.",
     "appearance": {
@@ -1363,21 +1434,12 @@
       }
     },
     "profileTitle": "Your profile",
-    "profileDescription": "Manage your personal details and notification preferences.",
+    "profileDescription": "View your account email and update your display name.",
     "name": "Full name",
     "email": "Email",
     "profile": {
       "roleBadge": "Client",
       "workspacesCount": "{count, plural, one {# workspace} other {# workspaces}}",
-      "phone": "Phone number",
-      "jobTitle": "Role at business",
-      "location": "Location",
-      "timezone": "Timezone",
-      "timezoneValue": "Asia/Dhaka (BST, UTC+6)",
-      "bio": "About you",
-      "notificationsTitle": "Notifications",
-      "notifyReview": "Notify me when a brief, plan, or creative is ready for review",
-      "notifyWeekly": "Send weekly campaign performance summaries",
       "save": "Save profile",
       "reset": "Reset",
       "saved": "Profile updated.",
@@ -1389,14 +1451,20 @@
       "consentDescription": "Alias will manage ads on your ad account.",
       "consentManage": "Alias publishes and runs the campaigns you have approved.",
       "consentOwn": "The ads run on your own ad account.",
-      "consentSimulated": "This is a demo: nothing is sent to Meta.",
+      "consentSimulated": "Simulated connection: nothing is sent to Meta.",
       "cancel": "Cancel",
       "continue": "Continue",
-      "accountTitle": "Choose your ad account",
-      "accountDescription": "Pick the ad account Alias should use.",
-      "accountLabel": "Ad account",
-      "accountOption": "{name} · Page: {page}",
-      "noAccounts": "Meta offers no ad account for this business yet.",
+      "accountTitle": "Enter your Meta ad account",
+      "accountDescription": "Enter the ad account and Facebook Page Alias should use for this workspace.",
+      "adAccountNameLabel": "Ad account name",
+      "adAccountNamePlaceholder": "e.g. Kanchan Bake House Ads",
+      "adAccountIdLabel": "Ad account ID",
+      "adAccountIdPlaceholder": "e.g. act_1000000001",
+      "pageNameLabel": "Facebook Page name",
+      "pageNamePlaceholder": "e.g. Kanchan Bake House",
+      "fieldsRequired": "Fill in your ad account name, ad account ID, and Facebook Page name.",
+      "forbidden": "Only workspace owners can connect Meta.",
+      "retry": "Try again",
       "back": "Back",
       "confirm": "Connect",
       "connected": "Meta connected.",
@@ -1678,6 +1746,19 @@
       }
     },
     "count": "{count, plural, =0 {Nothing waiting} one {# waiting} other {# waiting}}",
+    "waitingCount": "{count, plural, one {# waiting} other {# waiting}}",
+    "nothingWaiting": "Nothing waiting",
+    "campaignRow": "Run {number} · {name}",
+    "needsPlan": "Needs plan",
+    "needsCreatives": "Needs creatives",
+    "sectionError": "We couldn't load this section.",
+    "sectionEmpty": {
+      "chats": "No chats are waiting for a staff reply.",
+      "briefs": "No briefs are waiting for staff review.",
+      "plans": "No budget plans are waiting in the planner.",
+      "creatives": "No campaigns are waiting in the creative studio.",
+      "publishing": "No campaigns are waiting to publish or live yet."
+    },
     "loadError": "We couldn't load your work."
   },
   "adminInbox": {
@@ -1982,7 +2063,25 @@
     "loadError": "We couldn't load the planner.",
     "totalLine": "Total: {amount} · {days, plural, one {# day} other {# days}}",
     "expectedLine": "Expected results: {low} to {high} message conversations",
-    "itemLine": "Run {number} · {state}"
+    "itemLine": "Run {number} · {state}",
+    "realEmptyTitle": "No campaigns waiting",
+    "realEmptyDescription": "Campaigns appear here once a client approves their brief and stay until their budget plan is approved.",
+    "realIntro": "Campaigns waiting for budget planning or plan approval, oldest first.",
+    "realQueueLabel": "Campaigns in budget planning",
+    "realCount": "{count, plural, one {# campaign waiting} other {# campaigns waiting}}",
+    "realItemLine": "Campaign {number}: {name} · {state}",
+    "openBudgetStep": "Open budget step",
+    "realState": {
+      "needsPlan": "Needs a plan",
+      "staffReview": "Plan v{version} · Staff review",
+      "clientReview": "Plan v{version} · Client review",
+      "changesRequested": "Plan v{version} · Changes requested",
+      "approved": "Plan v{version} · Approved"
+    },
+    "paginationLabel": "Planner pagination",
+    "paginationStatus": "Page {page} of {totalPages}",
+    "previousPage": "Previous",
+    "nextPage": "Next"
   },
   "adminClients": {
     "title": "Clients",
@@ -2191,9 +2290,22 @@
     "tableLabel": "Alias staff",
     "columns": {
       "name": "Name",
+      "email": "Email",
       "role": "Role",
+      "status": "Status",
+      "mfa": "MFA",
       "clients": "Assigned clients"
     },
+    "roles": {
+      "super_admin": "Super admin",
+      "platform_admin": "Platform admin"
+    },
+    "statuses": {
+      "active": "Active",
+      "revoked": "Revoked"
+    },
+    "mfaEnabled": "Enabled",
+    "mfaNotSet": "Not set",
     "noClients": "None",
     "emptyTitle": "No staff yet",
     "emptyDescription": "Alias staff appear here.",
@@ -2236,9 +2348,44 @@
       "notUsedYet": "—"
     }
   },
+  "creativeUpload": {
+    "label": "Upload image",
+    "multipleLabel": "Upload images",
+    "helper": "JPEG, PNG, or WebP up to 4 MB.",
+    "uploading": "Uploading… {percent}%",
+    "retry": "Retry",
+    "defaultLabel": "Uploaded image",
+    "previewAlt": "Preview of selected ad image",
+    "altLabel": "Image alt text",
+    "altPlaceholder": "Describe the image for screen readers",
+    "altRequiredError": "Enter alt text for the image.",
+    "invalidTypeError": "Only JPEG, PNG, and WebP images are allowed.",
+    "tooLargeError": "Image must be 4 MB or smaller.",
+    "storageUnavailableError": "Image storage is unavailable right now. Please try again.",
+    "uploadError": "Upload failed. Please try again."
+  },
   "adminStudio": {
     "title": "Creative studio",
     "intro": "Approved budget plans waiting for creatives.",
+    "realIntro": "Campaigns with approved budget plans waiting on creatives across all clients.",
+    "realCount": "{count, plural, one {# campaign} other {# campaigns}}",
+    "realQueueLabel": "Campaigns waiting for creatives",
+    "realEmptyTitle": "No campaigns waiting for creatives",
+    "realEmptyDescription": "A campaign appears here once its budget plan is approved.",
+    "realItemLine": "Run {number} · {name} · {state}",
+    "realState": {
+      "needsCreatives": "Needs creatives",
+      "staffReview": "Creatives v{version} in staff review",
+      "clientReview": "Creatives v{version} with client",
+      "changesRequested": "Creatives v{version}: changes requested",
+      "approved": "Creatives v{version} approved"
+    },
+    "creativesCountSummary": "{count, plural, one {# creative} other {# creatives}}",
+    "openCreativesStep": "Open Creatives",
+    "paginationLabel": "Creative studio pages",
+    "previousPage": "Previous",
+    "nextPage": "Next",
+    "paginationStatus": "Page {page} of {totalPages}",
     "queueLabel": "Plans waiting for creatives",
     "emptyTitle": "No plans waiting for creatives",
     "emptyDescription": "A plan appears here once the client approves it.",
@@ -2329,6 +2476,82 @@
       }
     }
   },
+  "campaignLive": {
+    "loadError": "Could not load live campaign data.",
+    "status": {
+      "live": "Live",
+      "paused": "Paused",
+      "ended": "Ended"
+    },
+    "checklist": {
+      "title": "Publish checklist",
+      "description": "Every output must be approved and Meta must be connected before publishing.",
+      "brief": "Brief approved",
+      "budget": "Budget plan approved",
+      "creatives": "Creatives approved",
+      "meta": "Meta ad account connected",
+      "done": "Ready",
+      "missing": "Missing",
+      "approvedBudget": "Approved budget",
+      "publishButton": "Publish campaign",
+      "publishing": "Publishing...",
+      "publishSuccess": "Campaign published.",
+      "publishError": "Could not publish campaign.",
+      "blockedPrefix": "Complete before publishing: {items}"
+    },
+    "controls": {
+      "pause": "Pause",
+      "resume": "Resume",
+      "end": "End campaign",
+      "confirmEndTitle": "End this campaign?",
+      "confirmEndDescription": "Once ended, this campaign cannot be resumed.",
+      "confirmEndAction": "Yes, end campaign",
+      "cancel": "Cancel",
+      "pauseSuccess": "Campaign paused.",
+      "resumeSuccess": "Campaign resumed.",
+      "endSuccess": "Campaign ended.",
+      "actionError": "Could not update campaign status."
+    },
+    "results": {
+      "formTitle": "Enter results",
+      "formDescription": "Record campaign performance manually for a reporting period.",
+      "periodFrom": "Period start",
+      "periodTo": "Period end",
+      "spendBdt": "Spend (BDT)",
+      "impressions": "Impressions",
+      "clicks": "Clicks",
+      "messages": "Messages",
+      "submit": "Save results",
+      "submitting": "Saving...",
+      "saveSuccess": "Results saved.",
+      "duplicateError": "Results for this exact period already exist.",
+      "saveError": "Could not save results.",
+      "clicksGtImpressions": "Clicks cannot be greater than impressions.",
+      "invalidPeriod": "Period end must not be before period start.",
+      "invalidNumbers": "Spend, impressions, clicks, and messages must be non-negative numbers.",
+      "historyTitle": "Recorded results",
+      "emptyTitle": "No results recorded yet",
+      "emptyDescription": "Results will appear here once staff record a reporting period.",
+      "ctr": "CTR",
+      "cpc": "CPC"
+    },
+    "insights": {
+      "title": "Insights",
+      "summaryLabel": "Summary",
+      "findingsLabel": "Staff findings",
+      "recommendationsLabel": "Staff recommendations",
+      "empty": "No insights recorded yet."
+    },
+    "postAnalytics": {
+      "title": "Post analytics",
+      "emptyTitle": "No post analytics available yet",
+      "emptyDescription": "Per-post analytics have no real data source yet."
+    },
+    "clientWaiting": {
+      "title": "Waiting to go live",
+      "description": "Alias staff will publish this campaign once the brief, budget, creatives, and Meta connection are ready."
+    }
+  },
   "adminPublishing": {
     "title": "Publishing queue",
     "nav": {
@@ -2378,6 +2601,29 @@
       "clicksLabel": "Clicks"
     },
     "intro": "Runs whose creatives the client approved, ready for Meta.",
+    "realIntro": "Campaigns ready to publish and campaigns already live across all clients.",
+    "realCount": "{count, plural, one {# campaign} other {# campaigns}}",
+    "realItemLine": "Run {number} · {name}",
+    "budgetSummary": "Budget {budget}",
+    "missingPrefix": "Missing: {reasons}",
+    "missing": {
+      "metaNotConnected": "Meta not connected",
+      "creativesNotApproved": "Creatives not approved",
+      "planNotApproved": "Budget plan not approved"
+    },
+    "queueStatuses": {
+      "waiting_for_meta": "Waiting for Meta",
+      "ready_to_publish": "Ready to publish",
+      "live": "Live",
+      "paused": "Paused",
+      "ended": "Ended",
+      "blocked": "Blocked"
+    },
+    "openLiveStep": "Open Live",
+    "paginationLabel": "Publishing queue pages",
+    "previousPage": "Previous",
+    "nextPage": "Next",
+    "paginationStatus": "Page {page} of {totalPages}",
     "queueLabel": "Runs to publish",
     "emptyTitle": "Nothing to publish",
     "emptyDescription": "A run appears here once the client approves its creatives.",
