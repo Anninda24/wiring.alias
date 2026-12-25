@@ -1,9 +1,11 @@
+import { CREATIVE_MEDIA_MAX_BYTES, type RunStage } from '@alias/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditLogPort } from '../../../shared/audit.js';
 import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  PayloadTooLargeError,
   ValidationError,
 } from '../../../shared/errors.js';
 import type { TransactionContext, UnitOfWork } from '../../../shared/unit-of-work.js';
@@ -14,11 +16,21 @@ import type {
   OrganisationScope,
 } from '../../authz/index.js';
 import type { CampaignRepositoryPort } from '../../campaigns/index.js';
-import type { CreativeBoardRepositoryPort, CreativesRepositoryPort } from '../domain/ports.js';
+import {
+  CREATIVE_PLACEHOLDER_IMAGE_SRC,
+  type DeterministicCreativeBriefInput,
+} from '../domain/creative-generator.js';
+import type {
+  CreativeBoardRepositoryPort,
+  CreativeMediaRepositoryPort,
+  CreativesRepositoryPort,
+  ObjectStoragePort,
+} from '../domain/ports.js';
 import type {
   BoardAssetRecord,
   BoardFolderRecord,
   BoardIdeaRecord,
+  CreativeMediaRecord,
   CreativeRecord,
   CreativeSetRecord,
 } from '../domain/types.js';
@@ -48,14 +60,32 @@ const clientActor: AuthenticatedIdentity = {
   mfaEnabled: false,
 };
 
-function makeHarness() {
+const DEFAULT_APPROVED_BRIEF: DeterministicCreativeBriefInput = {
+  businessName: 'Shapla Bookshop',
+  offer: '20% off Bangla fiction bundles',
+  goal: 'More orders via Messenger',
+  keyMessage: 'Curated local authors delivered in 48 hours',
+  tone: 'Warm and friendly',
+  audienceAreas: ['Mirpur', 'Uttara'],
+};
+
+function makeHarness(
+  options: {
+    hasApprovedBudgetPlan?: boolean;
+    approvedBrief?: DeterministicCreativeBriefInput | null;
+    initialStage?: RunStage;
+  } = {},
+) {
   let idSeq = 0;
   const nextId = (prefix: string) => `${prefix}-${++idSeq}`;
 
+  let campaignStage: RunStage = options.initialStage ?? 'creatives';
   const sets: CreativeSetRecord[] = [];
   const assets: BoardAssetRecord[] = [];
   const ideas: BoardIdeaRecord[] = [];
   const folders: BoardFolderRecord[] = [];
+  const mediaRecords: CreativeMediaRecord[] = [];
+  const storedObjects = new Map<string, Uint8Array>();
 
   const unitOfWork: UnitOfWork = {
     async runInTransaction(fn) {
@@ -90,7 +120,23 @@ function makeHarness() {
         organisationId: ORG_ID,
         number: 1,
         name: 'Eid Campaign',
-        stage: 'creatives',
+        stage: campaignStage,
+        startedAt: new Date(),
+        createdByUserId: CLIENT_ID,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+    },
+    async updateStage(_scope, campaignId, stage, _tx, expectedStages) {
+      if (campaignId !== CAMP_ID) return null;
+      if (expectedStages && !expectedStages.includes(campaignStage)) return null;
+      campaignStage = stage;
+      return {
+        id: CAMP_ID,
+        organisationId: ORG_ID,
+        number: 1,
+        name: 'Eid Campaign',
+        stage: campaignStage,
         startedAt: new Date(),
         createdByUserId: CLIENT_ID,
         createdAt: new Date(),
@@ -378,17 +424,63 @@ function makeHarness() {
   };
 
   const auditLog: AuditLogPort = { append: vi.fn(async () => {}) };
+  const creativeMediaRepository: CreativeMediaRepositoryPort = {
+    async create(scope, input) {
+      const now = new Date();
+      const record: CreativeMediaRecord = {
+        id: input.id,
+        organisationId: scope.organisationId,
+        uploadedByUserId: input.uploadedByUserId,
+        storageKey: input.storageKey,
+        contentType: input.contentType,
+        sizeBytes: input.sizeBytes,
+        createdAt: now,
+        updatedAt: now,
+      };
+      mediaRecords.push(record);
+      return record;
+    },
+    async findById(scope, mediaId) {
+      return (
+        mediaRecords.find(
+          (item) => item.organisationId === scope.organisationId && item.id === mediaId,
+        ) ?? null
+      );
+    },
+  };
+  const objectStorage: ObjectStoragePort = {
+    putObject: vi.fn(async ({ key, body }) => {
+      storedObjects.set(key, body);
+    }),
+    getObject: vi.fn(async (key) => storedObjects.get(key) ?? null),
+    deleteObject: vi.fn(async (key) => {
+      storedObjects.delete(key);
+    }),
+  };
 
   const useCases = createCreativesUseCases({
     unitOfWork,
     authorizationEngine,
     creativesRepository,
     creativeBoardRepository,
+    creativeMediaRepository,
+    objectStorage,
     campaignRepository,
+    hasApprovedBudgetPlan: async () => options.hasApprovedBudgetPlan ?? true,
+    findApprovedBrief: async () =>
+      options.approvedBrief === undefined ? DEFAULT_APPROVED_BRIEF : options.approvedBrief,
     auditLog,
   });
 
-  return { useCases, auditLog };
+  return {
+    useCases,
+    auditLog,
+    objectStorage,
+    creativeMediaRepository,
+    mediaRecords,
+    storedObjects,
+    getStage: () => campaignStage,
+  };
 }
 
 describe('creatives use cases', () => {
@@ -405,6 +497,8 @@ describe('creatives use cases', () => {
       expect(generated.creativeSet.version).toBe(1);
       expect(generated.creativeSet.status).toBe('staff_review');
       expect(generated.creativeSet.creatives).toHaveLength(4);
+      expect(generated.creativeSet.creatives[0]?.imageSrc).toBe(CREATIVE_PLACEHOLDER_IMAGE_SRC);
+      expect(generated.creativeSet.creatives[0]?.headline).toContain('Shapla Bookshop');
 
       // Client cannot see staff_review drafts yet.
       const beforeSend = await useCases.listCreativeSets({
@@ -487,6 +581,89 @@ describe('creatives use cases', () => {
         requestId: 'req-8',
       });
       expect(approved.creativeSet.status).toBe('approved');
+    });
+
+    it('preserves a staff-chosen image and hides feedback text when regenerating', async () => {
+      const { useCases } = makeHarness();
+      const generated = await useCases.generateCreativeSet({
+        actor: staffActor,
+        organisationId: ORG_ID,
+        campaignId: CAMP_ID,
+        requestId: null,
+      });
+      const firstId = generated.creativeSet.creatives[0]?.id ?? '';
+      await useCases.updateCreativeItem({
+        actor: staffActor,
+        organisationId: ORG_ID,
+        campaignId: CAMP_ID,
+        setId: generated.creativeSet.id,
+        creativeId: firstId,
+        primaryText: 'Custom copy',
+        headline: 'Custom headline',
+        callToAction: 'order_now',
+        imageSrc: 'https://cdn.example.com/custom-book.png',
+        requestId: null,
+      });
+
+      const regenerated = await useCases.regenerateCreativeItem({
+        actor: staffActor,
+        organisationId: ORG_ID,
+        campaignId: CAMP_ID,
+        setId: generated.creativeSet.id,
+        creativeId: firstId,
+        feedback: 'DO_NOT_LEAK_REGEN_NOTE',
+        requestId: null,
+      });
+      const updated = regenerated.creativeSet.creatives[0];
+      expect(updated?.imageSrc).toBe('https://cdn.example.com/custom-book.png');
+      expect(updated?.primaryText).not.toContain('DO_NOT_LEAK_REGEN_NOTE');
+      expect(updated?.headline).not.toContain('DO_NOT_LEAK_REGEN_NOTE');
+    });
+
+    it('uploads a PNG, saves it on a creative with alt text, and lets clients read it', async () => {
+      const { useCases } = makeHarness();
+      const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+      const uploaded = await useCases.uploadMedia({
+        actor: staffActor,
+        organisationId: ORG_ID,
+        bytes: pngBytes,
+        requestId: 'upload-1',
+      });
+      expect(uploaded.media.contentType).toBe('image/png');
+      expect(uploaded.media.url).toBe(`/api/v1/organisations/${ORG_ID}/media/${uploaded.media.id}`);
+
+      const generated = await useCases.generateCreativeSet({
+        actor: staffActor,
+        organisationId: ORG_ID,
+        campaignId: CAMP_ID,
+        requestId: null,
+      });
+      const firstId = generated.creativeSet.creatives[0]?.id ?? '';
+      const edited = await useCases.updateCreativeItem({
+        actor: staffActor,
+        organisationId: ORG_ID,
+        campaignId: CAMP_ID,
+        setId: generated.creativeSet.id,
+        creativeId: firstId,
+        primaryText: 'Updated copy',
+        headline: 'Updated headline',
+        callToAction: 'order_now',
+        imageSrc: uploaded.media.url,
+        imageAlt: 'Fresh product photo',
+        requestId: null,
+      });
+      expect(edited.creativeSet.creatives[0]).toMatchObject({
+        imageSrc: uploaded.media.url,
+        imageAlt: 'Fresh product photo',
+      });
+
+      const fetched = await useCases.getMedia({
+        actor: clientActor,
+        organisationId: ORG_ID,
+        mediaId: uploaded.media.id,
+      });
+      expect(fetched.contentType).toBe('image/png');
+      expect(fetched.body).toEqual(pngBytes);
     });
 
     it('manages creative board assets, ideas, final selection, reorder, and folders', async () => {
@@ -649,6 +826,188 @@ describe('creatives use cases', () => {
           requestId: null,
         }),
       ).rejects.toBeInstanceOf(ValidationError);
+    });
+
+    it('rejects generating creatives with ConflictError when no approved budget plan exists', async () => {
+      const { useCases } = makeHarness({ hasApprovedBudgetPlan: false });
+
+      await expect(
+        useCases.generateCreativeSet({
+          actor: staffActor,
+          organisationId: ORG_ID,
+          campaignId: CAMP_ID,
+          requestId: null,
+        }),
+      ).rejects.toMatchObject({
+        name: 'ConflictError',
+        message: 'A creative set can only be generated after the budget plan is approved.',
+      });
+    });
+
+    it('rejects generating creatives with ConflictError when no approved brief exists', async () => {
+      const { useCases } = makeHarness({ approvedBrief: null });
+
+      await expect(
+        useCases.generateCreativeSet({
+          actor: staffActor,
+          organisationId: ORG_ID,
+          campaignId: CAMP_ID,
+          requestId: null,
+        }),
+      ).rejects.toMatchObject({
+        name: 'ConflictError',
+        message: 'A creative set can only be generated after the brief is approved.',
+      });
+    });
+
+    it('advances stage to publishing only on client approval and returns ConflictError if stage is not creatives', async () => {
+      const { useCases, getStage } = makeHarness({ initialStage: 'creatives' });
+      const generated = await useCases.generateCreativeSet({
+        actor: staffActor,
+        organisationId: ORG_ID,
+        campaignId: CAMP_ID,
+        requestId: null,
+      });
+
+      // Staff internal approval and send-to-client keep stage at creatives.
+      await useCases.internalApproveCreativeSet({
+        actor: staffActor,
+        organisationId: ORG_ID,
+        campaignId: CAMP_ID,
+        setId: generated.creativeSet.id,
+        requestId: null,
+      });
+      expect(getStage()).toBe('creatives');
+
+      await useCases.approveCreativeSet({
+        actor: staffActor,
+        organisationId: ORG_ID,
+        campaignId: CAMP_ID,
+        setId: generated.creativeSet.id,
+        requestId: null,
+      });
+      expect(getStage()).toBe('creatives');
+
+      // Client approval advances stage to publishing.
+      await useCases.approveCreativeSet({
+        actor: clientActor,
+        organisationId: ORG_ID,
+        campaignId: CAMP_ID,
+        setId: generated.creativeSet.id,
+        requestId: null,
+      });
+      expect(getStage()).toBe('publishing');
+
+      // Repeating or approving when campaign stage is not creatives is rejected with ConflictError.
+      const wrongStage = makeHarness({ initialStage: 'live' });
+      const gen2 = await wrongStage.useCases.generateCreativeSet({
+        actor: staffActor,
+        organisationId: ORG_ID,
+        campaignId: CAMP_ID,
+        requestId: null,
+      });
+      await wrongStage.useCases.approveCreativeSet({
+        actor: staffActor,
+        organisationId: ORG_ID,
+        campaignId: CAMP_ID,
+        setId: gen2.creativeSet.id,
+        requestId: null,
+      });
+      await expect(
+        wrongStage.useCases.approveCreativeSet({
+          actor: clientActor,
+          organisationId: ORG_ID,
+          campaignId: CAMP_ID,
+          setId: gen2.creativeSet.id,
+          requestId: null,
+        }),
+      ).rejects.toBeInstanceOf(ConflictError);
+      expect(wrongStage.getStage()).toBe('live');
+    });
+
+    it('rejects oversized, spoofed, client, cross-org media refs, and cleans up without orphan DB rows', async () => {
+      const { useCases, objectStorage, mediaRecords } = makeHarness();
+      const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+
+      await expect(
+        useCases.uploadMedia({
+          actor: staffActor,
+          organisationId: ORG_ID,
+          bytes: new Uint8Array(CREATIVE_MEDIA_MAX_BYTES + 1),
+          requestId: null,
+        }),
+      ).rejects.toBeInstanceOf(PayloadTooLargeError);
+
+      await expect(
+        useCases.uploadMedia({
+          actor: staffActor,
+          organisationId: ORG_ID,
+          bytes: new TextEncoder().encode('<svg></svg>'),
+          requestId: null,
+        }),
+      ).rejects.toBeInstanceOf(ValidationError);
+
+      await expect(
+        useCases.uploadMedia({
+          actor: clientActor,
+          organisationId: ORG_ID,
+          bytes: pngBytes,
+          requestId: null,
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+
+      // Cross-org media reference refused on board asset save.
+      const otherMedia = await useCases.uploadMedia({
+        actor: staffActor,
+        organisationId: OTHER_ORG_ID,
+        bytes: pngBytes,
+        requestId: null,
+      });
+      await expect(
+        useCases.createBoardAsset({
+          actor: staffActor,
+          organisationId: ORG_ID,
+          kind: 'product',
+          label: 'Stolen',
+          imageSrc: otherMedia.media.url,
+          tag: 'added_by_us',
+          requestId: null,
+        }),
+      ).rejects.toBeInstanceOf(ValidationError);
+
+      // Storage failure wraps error as 503 ServiceUnavailableError (preserving cause) and leaves no orphan DB row.
+      const countBefore = mediaRecords.length;
+      const netErr = new Error('connect ECONNREFUSED');
+      vi.mocked(objectStorage.putObject).mockRejectedValueOnce(netErr);
+      await expect(
+        useCases.uploadMedia({
+          actor: staffActor,
+          organisationId: ORG_ID,
+          bytes: pngBytes,
+          requestId: null,
+        }),
+      ).rejects.toMatchObject({
+        name: 'ServiceUnavailableError',
+        statusCode: 503,
+        cause: netErr,
+      });
+      expect(mediaRecords).toHaveLength(countBefore);
+
+      // DB insert failure deletes the uploaded object so no orphan file remains in storage.
+      const harness2 = makeHarness();
+      vi.spyOn(harness2.creativeMediaRepository, 'create').mockRejectedValueOnce(
+        new Error('db write failed'),
+      );
+      await expect(
+        harness2.useCases.uploadMedia({
+          actor: staffActor,
+          organisationId: ORG_ID,
+          bytes: pngBytes,
+          requestId: null,
+        }),
+      ).rejects.toThrow('db write failed');
+      expect(harness2.objectStorage.deleteObject).toHaveBeenCalledTimes(1);
+      expect(harness2.storedObjects.size).toBe(0);
     });
   });
 });

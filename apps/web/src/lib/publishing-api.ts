@@ -21,6 +21,9 @@ import {
   type PublishCampaignRequest,
   PublishCampaignRequestSchema,
   type PublishingMetaPlatform,
+  type PublishingQueueQuery,
+  PublishingQueueQuerySchema,
+  type PublishingQueueResponse,
   PublishingQueueResponseSchema,
   type RecordCampaignResultsRequest,
   RecordCampaignResultsRequestSchema,
@@ -124,16 +127,48 @@ export function disconnectMetaApi(
   );
 }
 
-export async function listPublishingQueueApi(
+export async function getPublishingQueue(
+  query: Partial<PublishingQueueQuery> = {},
   fetchImpl: FetchFn = fetch,
-): Promise<ApiPublishedCampaignResponse[]> {
-  const data = await requestJson(
-    '/api/v1/publishing-queue',
+): Promise<PublishingQueueResponse> {
+  const parsed = PublishingQueueQuerySchema.parse(query);
+  const params = new URLSearchParams({
+    page: String(parsed.page),
+    limit: String(parsed.limit),
+  });
+  return requestJson(
+    `/api/v1/publishing-queue?${params.toString()}`,
     undefined,
     (raw) => PublishingQueueResponseSchema.parse(raw),
     fetchImpl,
   );
-  return data.items;
+}
+
+export function listPublishingQueueApi(
+  query: Partial<PublishingQueueQuery> = {},
+  fetchImpl: FetchFn = fetch,
+): Promise<PublishingQueueResponse> {
+  return getPublishingQueue(query, fetchImpl);
+}
+
+export async function getPublishedCampaignApi(
+  organisationId: string,
+  campaignId: string,
+  fetchImpl: FetchFn = fetch,
+): Promise<ApiPublishedCampaignResponse | null> {
+  try {
+    return await requestJson(
+      `/api/v1/organisations/${encodeURIComponent(organisationId)}/campaigns/${encodeURIComponent(campaignId)}/published`,
+      undefined,
+      (data) => ApiPublishedCampaignResponseSchema.parse(data),
+      fetchImpl,
+    );
+  } catch (error) {
+    if (error instanceof PublishingApiError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 export function publishCampaignApi(
@@ -146,6 +181,45 @@ export function publishCampaignApi(
   return requestJson(
     `/api/v1/organisations/${encodeURIComponent(organisationId)}/campaigns/${encodeURIComponent(campaignId)}/publish`,
     { method: 'POST', body: JSON.stringify(body) },
+    (data) => ApiPublishedCampaignResponseSchema.parse(data),
+    fetchImpl,
+  );
+}
+
+export function pauseCampaign(
+  organisationId: string,
+  campaignId: string,
+  fetchImpl: FetchFn = fetch,
+): Promise<ApiPublishedCampaignResponse> {
+  return requestJson(
+    `/api/v1/organisations/${encodeURIComponent(organisationId)}/campaigns/${encodeURIComponent(campaignId)}/pause`,
+    { method: 'POST' },
+    (data) => ApiPublishedCampaignResponseSchema.parse(data),
+    fetchImpl,
+  );
+}
+
+export function resumeCampaign(
+  organisationId: string,
+  campaignId: string,
+  fetchImpl: FetchFn = fetch,
+): Promise<ApiPublishedCampaignResponse> {
+  return requestJson(
+    `/api/v1/organisations/${encodeURIComponent(organisationId)}/campaigns/${encodeURIComponent(campaignId)}/resume`,
+    { method: 'POST' },
+    (data) => ApiPublishedCampaignResponseSchema.parse(data),
+    fetchImpl,
+  );
+}
+
+export function endCampaign(
+  organisationId: string,
+  campaignId: string,
+  fetchImpl: FetchFn = fetch,
+): Promise<ApiPublishedCampaignResponse> {
+  return requestJson(
+    `/api/v1/organisations/${encodeURIComponent(organisationId)}/campaigns/${encodeURIComponent(campaignId)}/end`,
+    { method: 'POST' },
     (data) => ApiPublishedCampaignResponseSchema.parse(data),
     fetchImpl,
   );

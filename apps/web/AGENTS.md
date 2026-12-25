@@ -21,8 +21,8 @@ skeleton. The route groups in `src/app`:
 
 Outside the groups: `/design` (the internal style guide, `noindex`, with the slim header),
 `not-found.tsx` ("Page not found", **Go home** by persona) and `error.tsx` (`ErrorState`, retry).
-The **demo toolbar** is rendered by the root layout above every page (see
-`src/components/AGENTS.md`). The design system
+The **demo toolbar** is rendered by the root layout above every page, with its demo controls only
+under `pnpm dev`; other builds show just the theme toggle (see `src/components/AGENTS.md`). The design system
 foundation and the component set are in place: tokens, light and dark themes, self-hosted fonts,
 next-intl, the shadcn primitives and the Alias components (see the catalogue in
 `docs/design-system.md`).
@@ -65,12 +65,9 @@ this") and `NoRunState` (no run yet: Go to chat). The parts both areas use are i
   Earlier versions are listed below, newest first, each with the client's comment.
 - **`/app/plan`** and **`/app/creatives`**: the same states; the plan's split is a `Table`, the
   creatives a list of `CreativePreview`s; **Approve** / **Approve all** go back to `/app`.
-- **`/app/settings`** (`client-settings.tsx`, `connect-meta-dialog.tsx`): the Meta card and the
-  profile. **Connect Meta** opens a two-step `Dialog` (consent, then the ad account `Select` from
-  `listMetaAdAccounts`, preselected); connected shows the account, its id, the Page and the date.
-- **`/app/campaigns`** (`client-campaigns.tsx`) and **`/app/campaigns/[id]`** (`client-campaign-workspace.tsx`, `client-campaign-brief-step.tsx`): wired to the real REST API via `src/lib/client-campaigns-api.ts` and `src/lib/briefs-api.ts` (`GET/POST /api/v1/organisations`, `GET/POST /api/v1/organisations/{id}/campaigns`, `GET /api/v1/organisations/{id}/campaigns/{campaignId}`, `GET /api/v1/organisations/{id}/briefs`, `POST /api/v1/organisations/{id}/briefs/{briefId}/approve`, `POST .../request-changes`). `/app/campaigns` supports workspace switching, search + 4-step filter, empty state, and creating a campaign (plus workspace creation fallback when a new client has none yet). `/app/campaigns/[id]` renders the four steps (**Brief**, **Budget**, **Creatives**, **Live**, D18): the **Brief** step enforces Q1 client visibility (hiding `staff_review` drafts until staff send to client), connects the two-sided D6 approval / required-comment change-request workflow, and shows immutable earlier versions newest first; remaining steps keep clean empty states until B3. Non-UUID legacy demo slugs (`campaign-1`, `?org=org-...`) keep falling back to `DemoClientCampaignWorkspace` until B3 migrates plan/creatives/results.
-- **`/app/history`**: knowledge facts with their source, every run newest first with its
-  campaign, and **Start a new chat**.
+- **`/app/settings`** (`client-settings.tsx`, `connect-meta-dialog.tsx`) and **`ClientShell`** (`src/components/shell/client-shell.tsx`): wired completely to the real REST APIs and Better Auth with zero `@/lib/data` imports. Meta reads/writes via `getMetaConnectionApi`, `connectMetaApi`, and `disconnectMetaApi` (`src/lib/publishing-api.ts`) using a simulated two-step consent dialog where the user types ad account name, ad account ID, and Facebook Page name; plain members see the status with connect/disconnect disabled and a short reason (`canManage` on `ApiMetaConnectionResponse`). Business renames the workspace via `PATCH /api/v1/organisations/{id}` (`renameWorkspace` on `WorkspaceProvider`) and updates `WorkspaceSwitcher` immediately. Profile displays real name and email from `useSession()` and updates the display name via `authClient.updateUser({ name })` + `session.refresh()`. `ClientShell` derives the Settings attention indicator from real campaigns and Meta connection status.
+- **`/app/campaigns`** (`client-campaigns.tsx`) and **`/app/campaigns/[id]`** (`client-campaign-workspace.tsx`, `client-campaign-brief-step.tsx`, `client-campaign-budget-step.tsx`): wired to the real REST API via `src/lib/client-campaigns-api.ts`, `src/lib/briefs-api.ts`, and `src/lib/plans-api.ts` (`GET/POST /api/v1/organisations`, `GET/POST /api/v1/organisations/{id}/campaigns`, `GET /api/v1/organisations/{id}/campaigns/{campaignId}`, `GET /api/v1/organisations/{id}/briefs`, `POST /api/v1/organisations/{id}/briefs/{briefId}/approve`, `POST .../request-changes`, `GET /api/v1/organisations/{id}/plans`, `POST /api/v1/organisations/{id}/plans/{planId}/approve`, `POST .../request-changes`). `/app/campaigns` supports workspace switching, search + 4-step filter, empty state, and creating a campaign (plus workspace creation fallback when a new client has none yet). `/app/campaigns/[id]` renders the four steps (**Brief**, **Budget**, **Creatives**, **Live**, D18): the **Brief** and **Budget** steps enforce Q1 client visibility (hiding `staff_review` drafts until staff send to client), connect the two-sided D6 approval / required-comment change-request workflow, unlock **Creatives** on plan approval, and show immutable earlier versions newest first; remaining steps keep clean empty states until B3. Non-UUID legacy demo slugs (`campaign-1`, `?org=org-...`) keep falling back to `DemoClientCampaignWorkspace` until B3 migrates creatives/results.
+- **`/app/history`**: `RealClientHistory` reads knowledge facts (`knowledge-facts-api.ts`), briefs (`briefs-api.ts`), and latest budget plan totals (`plans-api.ts`) for UUID campaigns, with **Start a new chat**.
 
 ### The C screens (admin panel)
 
@@ -81,36 +78,26 @@ toasts) is in `src/app/_components/`, shared with the client area. Strings: one 
 `adminBrief`, `adminPlanner`, `adminClients`, `adminClient`, `adminStaff`) plus `adminLabels`
 (run stage, conversation state, Meta status, placement, role).
 
-- **`/admin`** (`staff-dashboard.tsx`): **Open inbox**, an admin-only **All clients** / **My clients** filter (`scope`), five agency overview stat cards from `getDashboardStats({ scope })`, and five link cards from `getStaffWork({ scope })` (the rules are in `src/lib/data/work-queue.ts`). Briefs have no list (D4): the card opens the waiting brief whose run started first, or the clients list when none is.
+- **`/admin`** (`staff-dashboard.tsx`): **Open inbox** and five independent cross-client work sections fetched once per section in parallel (Chats waiting from `GET /api/v1/conversations`, Briefs to review from `GET /api/v1/brief-queue`, Plans waiting from `GET /api/v1/planner-queue`, Creatives waiting from `GET /api/v1/creative-queue`, Publishing from `GET /api/v1/publishing-queue`). Each section has its own error + retry state so one failing section never blanks the rest of the dashboard, and every item displays organisation + campaign name and opens the matching campaign step. Zero `@/lib/data` imports.
 - **`/admin/inbox`** (`operator-inbox.tsx` + `campaign-brief-panel.tsx` + `suggestions-panel.tsx`): full-page Messenger-style inbox wired to the real Conversations, Organisations, Campaigns, and Client Facts REST APIs via `src/lib/admin-inbox-api.ts` and `src/lib/admin-facts-api.ts` (`GET /api/v1/conversations`, `GET /api/v1/organisations/{id}/conversations/{conversationId}`, `POST .../messages`, `POST .../take-over`, `POST .../hand-back`, `POST .../read`, `GET/PATCH /api/v1/organisations/{id}/client-facts`, pure helpers in `src/lib/client-facts-helpers.ts`). `AdminShell` hides main nav here and renders **Return to dashboard** back to `/admin`, keeping `DemoToolbar`. The page header has the **Unread** toggle beside `Inbox` and **Return to dashboard**; the ~420px left panel stacks case-insensitive search, channel filter tabs (`All`, `Website`, `WhatsApp`, `Messenger`, `Instagram` with `--channel-*` accents restricted to the 4 allowed Inbox places), and the newest-first conversation list (`lastMessageAt`), with no auto-select on initial load (`"No conversation selected"` on desktop; list-only on mobile until tapped) and per-staff read tracking (`POST .../read`). The selected conversation is in `?conversation=<id>`; takeover `Switch` calls `takeOverAdminConversation` / `handBackAdminConversation` (handler state `ai_handling` / `staff_handling` with `handlerUserId`). The 360px right inspector (and `< xl` `Sheet`) hosts **Details**, **Campaign brief** (`CampaignBriefPanel`: `inboxBriefOf` 20 fields in 9 sections, `coreRequirementsOf` 6 core requirements, **Ask client** question prefill gated by active staff takeover, and inline pencil editing on missing fields via `PATCH .../client-facts`), and **Suggestions** (`SuggestionsPanel` showing `Demo suggestions` scripted templates via `inboxSuggestionsOf` in strict `a → d` priority order without auto-sending).
 - **`/admin/briefs/[id]`** (`staff-brief-review.tsx`, `brief-version-history.tsx`): wired directly to the real Briefs API (`src/lib/briefs-api.ts` — `GET /api/v1/organisations/{id}/briefs/{briefId}`, `GET .../briefs?campaignId=...`, `POST .../approve`, without `RecordAccess` mock checks). Shows all immutable brief fields, review timestamps, answered client change request, **Approve** (`internalOnly: true`) and **Send to client** (`staff_review → client_review`) on the latest version only (historical versions stay read-only and link to the current version), plus **Brief version history** ordered newest first (`Latest` vs `Viewing` badges and read-only **Inspect version** links). Renders `PageNotFound` for unknown or non-UUID ids.
-- **`/admin/planner`** (`budget-planner.tsx`): `listPlannerQueue()`, the selected run in
-  `?run=<id>`; one primary per state: **Generate plan** (`loading`, "Generating the plan…"),
-  **Approve → send to client**, then "Waiting for the client".
+- **`/admin/planner`** (`budget-planner.tsx`): wired to `GET /api/v1/planner-queue` (`src/lib/plans-api.ts`) for signed-in staff (`RealBudgetPlanner`), rendering oldest-first queued campaigns with pagination, empty state (`"No campaigns waiting"`), and row links into `/admin/campaign?organisation=...&campaign=...&step=budget`; keeps `LegacyDemoBudgetPlanner` (`listPlannerQueue()`) unchanged for legacy `?run=run-...` slugs or `e2e-seeded` demo sessions until `#152`.
 - **`/admin/clients`** (`client-list.tsx`) and **`/admin/clients/[id]`** (`client-detail.tsx`, `client-facts-tab.tsx`, `knowledge-facts-tab.tsx`): wired to the real Tenancy, Campaigns, Conversations, Client Facts, and Knowledge Facts REST APIs (`GET /api/v1/organisations`, `GET /api/v1/organisations/{id}`, `GET /api/v1/organisations/{id}/campaigns`, `GET /api/v1/organisations/{id}/client-facts`, `GET/POST/PATCH/DELETE /api/v1/organisations/{id}/knowledge-facts`) via `src/lib/organisations-api.ts` and `src/lib/admin-facts-api.ts`. Every admin sees all client organisations, with `Overview`, read-only `Client facts` (45 fields with **Ask in chat** deep links), and interactive `Knowledge base` CRUD tabs, loading, empty, search, error/retry, and `PageNotFound` states on invalid/404 IDs.
-- **`/admin/staff`** (admins only, Q2): the staff `Table`, **Open inbox**, and the **Staff invites** panel (`StaffInvites`) to create, copy, list, and revoke single-use invite links. **`/invite/[token]`** is the public accept page (sends signed-out visitors to `/sign-in?next=...`, then back to accept).
+- **`/admin/staff`** (admins only, Q2): the real platform administrator roster (`staff-list.tsx`) from `GET /api/v1/platform/admins` (`src/lib/platform-admins-api.ts`), **Open inbox**, and the **Staff invites** panel (`StaffInvites`) to create, copy, list, and revoke single-use invite links. **`/invite/[token]`** is the public accept page (sends signed-out visitors to `/sign-in?next=...`, then back to accept). Zero `@/lib/data` imports.
 
 ### The D screens (admin panel)
 
 The same pattern, with the namespaces `adminStudio`, `adminPublishing` and `adminCampaign`.
 
-- **`/admin/studio`** (`creative-studio.tsx`): `listStudioQueue()`, the selected run in
-  `?run=<id>`, and the 6-stage pipeline cards (`studio-stages.tsx`: Brief, Strategy, Background,
-  Product, Composite, Final Ad) with **Skip to Final Ad**; one primary per state:
-  **Generate creatives** (`loading`, "Generating the creatives…"), then the `CreativePreview` grid
-  (with secondary **Edit copy & style** and **Regenerate** per card in `staff_review`) and
-  **Approve → send to client**, then "Waiting for the client".
-- **`/admin/publishing`** (`publishing-queue.tsx`): `listPublishingQueue()`, each row with its
-  Meta status `Badge` and no buttons. For the selected run: not connected → the blocked
-  `EmptyState` ("Waiting for the client to connect Meta") and no publish button (D9); connected →
-  the ad account and **Publish to Meta** (`loading`); published → **Open the campaign**.
-- **`/admin/campaign`** (`campaign-hierarchy-directory.tsx`, `admin-campaign-workspace.tsx`, `admin-campaign-brief-step.tsx`, `admin-campaign-creatives-step.tsx`, `api-creative-board.tsx`): wired to the real REST API via `src/lib/admin-campaigns-api.ts`, `src/lib/briefs-api.ts`, and `src/lib/creatives-api.ts` (`GET /api/v1/organisations`, `GET /api/v1/organisations/{id}/campaigns`, single-record `GET`s, `GET/POST .../briefs`, `POST .../approve`, `GET/POST/PATCH .../creative-sets*`, and `/creative-board*`). The directory lists campaigns across every organisation visible to the signed-in admin/staff user with client, stage, and search filters, empty state, and error/retry. Opening `?organisation=<uuid>&campaign=<uuid>` renders the four-step workspace (**Brief**, **Budget**, **Creatives**, **Live**, D18) landed on `campaign.step`: **Brief** runs the real briefs API; **Creatives** runs the real creative board (Product, Background, Final Ad, Ad projects folders, Ad ideas — starting blank on fresh orgs) and versioned creative sets (generate, edit copy & style, regenerate, internal approve, send to client, previous versions); remaining steps stay empty until B3. Legacy `?client=org-...` slugs fall back to `DemoAdminCampaignWorkspace` (`demo-admin-campaign-workspace.tsx`, keeping `creative-board.tsx` intact until `#152`).
+- **`/admin/studio`** (`creative-studio.tsx`): read-only paginated cross-client overview backed by `GET /api/v1/creative-queue` (`fetchCreativeQueue` in `src/lib/creatives-api.ts`). Each row shows organisation + campaign name and opens `/admin/campaign?...&step=creatives` (no approve, edit, or regenerate actions on this overview). Zero `@/lib/data` imports.
+- **`/admin/publishing`** (`publishing-queue.tsx`): read-only paginated cross-client overview backed by `GET /api/v1/publishing-queue` (`listPublishingQueueApi` in `src/lib/publishing-api.ts`), listing both campaigns ready to publish (with missing prerequisites) and live/paused/ended campaigns. Each row opens `/admin/campaign?...&step=live`. Zero `@/lib/data` imports.
+- **`/admin/campaign`** (`campaign-hierarchy-directory.tsx`, `admin-campaign-workspace.tsx`, `admin-campaign-brief-step.tsx`, `admin-campaign-budget-step.tsx`, `admin-campaign-creatives-step.tsx`, `api-creative-board.tsx`): wired to the real REST API via `src/lib/admin-campaigns-api.ts`, `src/lib/briefs-api.ts`, `src/lib/plans-api.ts`, and `src/lib/creatives-api.ts` (`GET /api/v1/organisations`, `GET /api/v1/organisations/{id}/campaigns`, single-record `GET`s, `GET/POST .../briefs`, `POST .../briefs/{briefId}/approve`, `GET/POST .../plans`, `POST .../plans/{planId}/approve`, `GET/POST/PATCH .../creative-sets*`, and `/creative-board*`). The directory lists campaigns across every organisation visible to the signed-in admin/staff user with client, stage, and search filters, empty state, and error/retry. Opening `?organisation=<uuid>&campaign=<uuid>` renders the four-step workspace (**Brief**, **Budget**, **Creatives**, **Live**, D18) landed on `campaign.step`: **Brief** runs the real briefs API; **Budget** runs the real budget plans API (`AdminCampaignBudgetStep`: generate when brief is approved or disabled with reason otherwise, internal sign-off, send to client, read-only `client_review`/`changes_requested`/`approved`, client comment & immutable version history with `&plan=<id>`); **Creatives** runs the real creative board and versioned creative sets, gating **Generate creatives** behind an approved budget plan (`campaign.stage` >= `'creatives'`, disabled with reason otherwise, and handling `409` cleanly); **Live** (`AdminCampaignLiveStep` and `ClientCampaignLiveStep` via `src/lib/publishing-api.ts`) handles the readiness checklist (brief, budget, creatives approved, Meta connected), publish gating, Pause/Resume/End (End with confirmation; owners can Pause/Resume), manual results entry (BDT → integer poisha), metrics snapshots (newest first, safe CTR/CPC), D14 insights split, and an honest empty state for post analytics. Legacy `?client=org-...` slugs fall back to `DemoAdminCampaignWorkspace` (`demo-admin-campaign-workspace.tsx`, keeping `creative-board.tsx` intact until `#152`).
 - **`/admin/campaigns/[id]`** (`staff-campaign.tsx`, inside `RecordAccess`): the six
   `MetricTile`s, the insights agent's summary and findings, the **next-run recommendations**
   (staff only, D14), a disabled "Use for next run" labelled "Coming later", and **Open client**
   (D5). A live campaign without results shows "No results yet".
 
-The campaign's 14 days pass with the demo toolbar's **Skip to results** (see
+Under `pnpm dev`, the campaign's 14 days pass with the demo toolbar's **Skip to results** (see
 `src/components/AGENTS.md`); no product screen moves time.
 
 ### Access in the browser
@@ -158,6 +145,12 @@ Authentication uses Better Auth (`/api/auth/*`, `src/lib/auth-client.ts`) and `S
   the server and in the browser; `src/global.d.ts` types the keys, so a mistyped key fails
   `pnpm typecheck`. Server components use `getTranslations`, client components `useTranslations`.
 
+**Response headers.** `next.config.ts` sends one set of standard headers (framing, content type,
+referrer, permissions, HTTPS) with every page and every `/api/*` response. There is no
+`script-src`: Next.js and next-themes use inline scripts, and nonces would make every page render
+on each request. A new feature that needs the camera, an embedded frame or a form that posts to
+another site has to change that list. `response-headers.spec.ts` covers it.
+
 ## Rules
 
 - **Real B1 API + no external calls.** Auth (`/api/auth/*`), access context
@@ -196,12 +189,11 @@ by writing its session to `sessionStorage` before the page loads. `seedCheckpoin
 { persona })` builds a checkpoint in Node with the data layer's own replay and writes it to
 `localStorage` before the page loads (once per tab, so a reload keeps the test's changes);
 `seedDemo(page, state)` does the same for a state a test builds with the pure `apply…`
-transitions (for example a live campaign without its results). Start new specs this way, not through
-the toolbar's Reset demo, which only `demo-toolbar.spec.ts` exercises. **`journey.spec.ts` is the
+transitions (for example a live campaign without its results). Start new specs this way, the
+specs run on a production build, which has no demo controls. **`journey.spec.ts` is the
 whole-workflow test**, the skeleton's definition of done: one tab from `start` to `results_in`
 using only the UI. A visitor's intake becomes Farzana at the email step; every later change of
-persona changes in tests, and the campaign's 14 days through **Skip to
-results**. Keep it passing and under about a minute. `admin-screens.spec.ts` (dashboard, clients, staff and the D2 access
+persona changes in tests, and the campaign's 14 days pass in the saved demo state. Keep it passing and under about a minute. `admin-screens.spec.ts` (dashboard, clients, staff and the D2 access
 rule), `admin-inbox.spec.ts` (real Conversations, Organisations, and Client Facts APIs: channel tabs, search, per-staff read tracking, takeover/reply/hand-back, Campaign brief inline edits + sync to `/admin/clients/[id]`, Suggestions state machine, channel colours, 375px + axe), `admin-clients-facts.spec.ts` (real Client Facts 45-field sync and Knowledge Facts create/edit/delete, org isolation, validation, error/retry, and 375px + axe), `admin-brief.spec.ts` (real Briefs API & PostgreSQL: deterministic v1 generation, `internalOnly` sign-off + `Send to client`, Q1 draft hiding, client required-comment change request creating immutable v2, version history ordering, historical read-only enforcement, cross-tenant & role checks, error/retry, and 375px + axe), `admin-planner.spec.ts` cover the C screens, with axe in both themes; `admin-studio.spec.ts`, `admin-publishing.spec.ts` (the blocked state, D9) and
 `admin-campaign.spec.ts` (the story's numbers, the recommendations for staff only, D14) cover D's
 the same way.
@@ -213,8 +205,9 @@ history, Kanchan Catering's empty states) cover B2's, the same way. `routes.spec
 persona who should see it, then the guards (signed out on every route, the wrong role once per
 shell, "no access", unknown ids and routes). `shells.spec.ts` covers the navigation and the
 current page, the workspace switcher, sign-out, 375px and the Sheets, hydration warnings and axe on
-both shells. `demo-toolbar.spec.ts` covers Reset demo, Skip to results, collapsing, pushing the
-page down at 375px and Tab order. `sign-in.spec.ts` covers real Better Auth sign-in, inline
+both shells. `demo-toolbar.spec.ts` checks that a production build shows the theme toggle and no demo
+control, and pushes the page down at 375px; `test/demo-toolbar.test.tsx` covers the development
+toolbar. `sign-in.spec.ts` covers real Better Auth sign-in, inline
 errors, and axe on `/sign-in` and the 404 page. `smoke.spec.ts` (the landing page
 and 404), `header.spec.ts` (the slim header's wordmark and Sign in links, working without
 JavaScript), `theme.spec.ts` (the toggle, system default,
@@ -238,3 +231,9 @@ stays one worker. If CI starts to flake, go back to one worker and say why here.
 A production build in the smoke tests catches what `next dev` hides (static rendering, build-time
 type errors). Port 3100 and starting Next directly (not through `pnpm exec`) follow the main Alias
 repo, where `pnpm exec` left an orphaned server that hung CI.
+
+### Creative image uploads
+
+- `src/lib/creatives-api.ts` exports `uploadCreativeMedia(organisationId, file, onProgress?)` (`XMLHttpRequest` multipart upload to `POST /api/v1/organisations/{id}/media` with byte progress).
+- `src/app/(admin)/admin/campaign/_components/creative-image-upload.tsx` is the reusable upload control (client-side type & 4 MiB checks, progress bar, preview, optional alt text input, inline error + `Retry`). It is wired into `EditApiCreativeDialog` (`admin-campaign-creatives-step.tsx`) and `api-creative-board.tsx`.
+- `api-creative-board.tsx` no longer imports `BOARD_ASSET_PRESETS` from `@/lib/data/creative-board` (zero mock imports on the real creative board).

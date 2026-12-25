@@ -22,12 +22,18 @@ import {
   type CreativesUseCases,
   createCreativesInfrastructure,
   createCreativesUseCases,
+  createObjectStorageFromEnv,
 } from '../modules/creatives/index.js';
 import {
   createFactsInfrastructure,
   createFactsUseCases,
   type FactsUseCases,
 } from '../modules/facts/index.js';
+import {
+  createPlansInfrastructure,
+  createPlansUseCases,
+  type PlansUseCases,
+} from '../modules/plans/index.js';
 import {
   createPlatformAdminUseCases,
   type PlatformAdminUseCases,
@@ -101,6 +107,7 @@ export interface AppContainer {
   conversations: ConversationsUseCases;
   creatives: CreativesUseCases;
   facts: FactsUseCases;
+  plans: PlansUseCases;
   publishing: PublishingUseCases;
   platformAdmin: PlatformAdminUseCases;
   /** Ends the database pool. Safe to call more than once. */
@@ -233,13 +240,59 @@ export function createContainer(
     findOrganisationByScope: (scope, tx) => tenancy.organisationRepository.findById(scope, tx),
   });
 
+  const plansInfra = createPlansInfrastructure(database.db);
+  const plans = createPlansUseCases({
+    unitOfWork: database.unitOfWork,
+    authorizationEngine: authz.authorizationEngine,
+    planRepository: plansInfra.planRepository,
+    auditLog,
+    findCampaignInOrg: (scope, campaignId, tx) =>
+      campaignsInfra.campaignRepository.findById(scope, campaignId, tx),
+    findLatestBriefInOrg: (scope, campaignId, tx) =>
+      briefsInfra.briefRepository.findLatestByCampaign(
+        scope,
+        campaignId,
+        { visibility: 'all' },
+        tx,
+      ),
+    updateCampaignStage: (scope, campaignId, stage, tx) =>
+      campaignsInfra.campaignRepository.updateStage(scope, campaignId, stage, tx),
+  });
+
   const creativesInfra = createCreativesInfrastructure(database.db);
+  const objectStorage = createObjectStorageFromEnv(env, logger);
   const creatives = createCreativesUseCases({
     unitOfWork: database.unitOfWork,
     authorizationEngine: authz.authorizationEngine,
     creativesRepository: creativesInfra.creativesRepository,
     creativeBoardRepository: creativesInfra.creativeBoardRepository,
+    creativeMediaRepository: creativesInfra.creativeMediaRepository,
+    objectStorage,
     campaignRepository: campaignsInfra.campaignRepository,
+    hasApprovedBudgetPlan: (scope, campaignId, tx) =>
+      plans.hasApprovedBudgetPlan(scope, campaignId, tx),
+    findApprovedBrief: async (scope, campaignId, tx) => {
+      const campaignBriefs = await briefsInfra.briefRepository.listByCampaign(
+        scope,
+        campaignId,
+        { visibility: 'all' },
+        tx,
+      );
+      const approved = campaignBriefs
+        .filter((brief) => brief.status === 'approved')
+        .sort((a, b) => b.version - a.version)[0];
+      if (!approved) {
+        return null;
+      }
+      return {
+        businessName: approved.businessName,
+        offer: approved.offer,
+        goal: approved.goal,
+        keyMessage: approved.keyMessage,
+        tone: approved.tone,
+        audienceAreas: approved.audienceAreas,
+      };
+    },
     auditLog,
   });
 
@@ -248,8 +301,11 @@ export function createContainer(
     unitOfWork: database.unitOfWork,
     authorizationEngine: authz.authorizationEngine,
     publishingRepository,
+    auditLog,
     findCampaignInOrganisation: (scope, campaignId, tx) =>
       campaignsInfra.campaignRepository.findById(scope, campaignId, tx),
+    updateCampaignStage: (scope, campaignId, stage, tx, expectedStages) =>
+      campaignsInfra.campaignRepository.updateStage(scope, campaignId, stage, tx, expectedStages),
     findCreativeSetStatus: async (scope, campaignId, creativeSetId, tx) => {
       const set = await creativesInfra.creativesRepository.findSetById(
         scope,
@@ -259,6 +315,8 @@ export function createContainer(
       );
       return set ? set.status : null;
     },
+    findApprovedBudgetPlan: (scope, campaignId, tx) =>
+      plans.findApprovedBudgetPlan(scope, campaignId, tx),
   });
 
   const platformAdmin = createPlatformAdminUseCases({
@@ -287,6 +345,7 @@ export function createContainer(
     conversations,
     creatives,
     facts,
+    plans,
     publishing,
     platformAdmin,
     close() {
