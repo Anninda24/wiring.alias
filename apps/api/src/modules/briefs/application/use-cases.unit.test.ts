@@ -112,6 +112,7 @@ function createHarness(accessRole: 'owner' | 'member' | 'platform_staff' = 'plat
   } as unknown as AuthorizationEnginePort;
 
   const briefRepository: BriefRepositoryPort = {
+    listBriefQueue: vi.fn().mockResolvedValue({ items: [], total: 0 }),
     createNextVersion: vi.fn().mockResolvedValue(makeBrief()),
     listByCampaign: vi.fn().mockResolvedValue([makeBrief()]),
     findLatestByCampaign: vi.fn().mockResolvedValue(null),
@@ -213,7 +214,10 @@ describe('briefs use cases', () => {
         ...buildEmptyClientFacts(ORG_ID),
         companyName: 'Sreemangal Leaf',
         primaryOffer: 'Organic single-estate tea gift tins',
+        primaryObjective: 'Increase online tea box orders',
+        location: 'Sylhet, Chattogram',
         totalBudget: 2_500_000,
+        targetDuration: '2 weeks',
       },
       createdAt: NOW,
       updatedAt: NOW,
@@ -248,7 +252,8 @@ describe('briefs use cases', () => {
         businessName: 'Sreemangal Leaf',
         offer: 'Organic single-estate tea gift tins',
         budget: 2_500_000,
-        keyMessage: 'Harvested in Sylhet hills',
+        // The saved knowledge fact is not used: it may be a private note or a chat answer.
+        keyMessage: 'Organic single-estate tea gift tins',
       }),
       fakeTx,
     );
@@ -261,6 +266,36 @@ describe('briefs use cases', () => {
       fakeTx,
     );
     expect(result.brief.version).toBe(1);
+  });
+
+  it('rejects generateBrief with 409 and machine-readable missing facts when client facts are absent', async () => {
+    const { useCases, auditLog } = createHarness('platform_staff');
+
+    try {
+      await useCases.generateBrief({
+        actor: staffActor,
+        organisationId: ORG_ID,
+        campaignId: CAMPAIGN_ID,
+        requestId: 'req-gen-missing',
+      });
+      expect.unreachable('Expected ConflictError');
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConflictError);
+      expect((error as ConflictError).details?.map((d) => d.path)).toEqual([
+        'offer',
+        'goal',
+        'areas',
+        'budget',
+        'duration',
+      ]);
+    }
+
+    expect(auditLog.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'briefs.generate.rejected',
+        outcome: 'rejected',
+      }),
+    );
   });
 
   it('denies client users calling generateBrief and records a rejection audit', async () => {
@@ -460,7 +495,7 @@ describe('briefs use cases', () => {
       expect.objectContaining({
         campaignId: CAMPAIGN_ID,
         status: 'staff_review',
-        keyMessage: expect.stringContaining('Add Eid cookie gift boxes'),
+        keyMessage: expect.not.stringContaining('Add Eid cookie gift boxes'),
       }),
       fakeTx,
     );

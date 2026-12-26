@@ -87,22 +87,8 @@ test.describe('happy paths', () => {
       campaignName: `Eid Box Launch ${tag}`,
     });
 
-    // 1. Seed a client fact so deterministic v1 reflects workspace facts.
+    // 1. Campaign without required client facts shows the 409 missing-facts list.
     await signInViaApi(page, 'tanvir');
-    const factPatch = await page.request.patch(
-      `/api/v1/organisations/${seeded.orgId}/client-facts`,
-      {
-        headers: ORIGIN_HEADER,
-        data: {
-          productName: 'Artisan Eid Cake Box',
-          totalBudget: 3_000_000,
-          targetDuration: '14 days',
-        },
-      },
-    );
-    expect(factPatch.ok()).toBe(true);
-
-    // 2. Campaign without a brief shows empty state and "Generate brief" CTA in /admin/campaign.
     await page.goto(
       `/admin/campaign?organisation=${seeded.orgId}&campaign=${seeded.campaignId}&step=brief`,
     );
@@ -110,11 +96,44 @@ test.describe('happy paths', () => {
     await expect(page.getByText('No brief yet')).toBeVisible();
     await page.getByRole('button', { name: 'Generate brief' }).click();
 
+    const missingAlert = page
+      .getByRole('alert')
+      .filter({ hasText: 'Missing required client facts' });
+    await expect(missingAlert).toBeVisible();
+    await expect(missingAlert).toContainText('Offer (product, service, or primary offer)');
+    await expect(missingAlert).toContainText('Campaign goal (primary objective or desired result)');
+    await expect(missingAlert).toContainText('Target audience areas (location)');
+    await expect(missingAlert).toContainText('Total campaign budget');
+    await expect(missingAlert).toContainText('Target campaign duration');
+    // This client has no conversation, so there is nothing to open in the Inbox yet.
+    await expect(missingAlert).toContainText('This client has no conversation yet.');
+    await expect(missingAlert.getByRole('link')).toHaveCount(0);
+
+    // 2. Fill the five required client facts -> generating again clears the missing list and creates Brief v1.
+    const factPatch = await page.request.patch(
+      `/api/v1/organisations/${seeded.orgId}/client-facts`,
+      {
+        headers: ORIGIN_HEADER,
+        data: {
+          productName: 'Artisan Eid Cake Box',
+          primaryObjective: 'Drive Eid pre-order inbox inquiries',
+          location: 'Dhanmondi, Lalmatia',
+          totalBudget: 3_000_000,
+          targetDuration: '14 days',
+        },
+      },
+    );
+    expect(factPatch.ok()).toBe(true);
+
+    await page.getByRole('button', { name: 'Generate brief' }).click();
+
     await expect(page.getByRole('heading', { name: 'Brief v1' })).toBeVisible();
+    await expect(page.getByText('Missing required client facts')).toHaveCount(0);
     await expect(page.getByText('Staff review').first()).toBeVisible();
+    // Shown as the offer and, without a selling point, as the key message.
     await expect(
       page.getByRole('definition').filter({ hasText: 'Artisan Eid Cake Box' }),
-    ).toBeVisible();
+    ).toHaveCount(2);
     await expect(page.getByText('৳30,000.00').first()).toBeVisible();
     await expect(page.getByText('1 version')).toBeVisible();
 
@@ -254,6 +273,16 @@ test.describe('edge and error cases', () => {
     });
 
     await signInViaApi(page, 'nusrat');
+    await page.request.patch(`/api/v1/organisations/${seeded.orgId}/client-facts`, {
+      headers: ORIGIN_HEADER,
+      data: {
+        primaryOffer: 'Artisan gift boxes',
+        primaryObjective: 'Increase online orders',
+        location: 'Chattogram',
+        totalBudget: 2_000_000,
+        targetDuration: '14 days',
+      },
+    });
     const genRes = await page.request.post(`/api/v1/organisations/${seeded.orgId}/briefs`, {
       headers: ORIGIN_HEADER,
       data: { campaignId: seeded.campaignId },
@@ -293,6 +322,71 @@ test.describe('edge and error cases', () => {
     await expect(page.getByText('Version 1 of 1')).toBeVisible();
   });
 
+  test('a duration without a number is named as missing, and staff can correct it in the Inbox', async ({
+    page,
+    browser,
+  }) => {
+    const tag = uniqueSuffix();
+    const seeded = await seedClientWithCampaign(browser, {
+      orgName: `Until Eid ${tag}`,
+      campaignName: `Until Eid Campaign ${tag}`,
+    });
+
+    const clientContext = await browser.newContext();
+    try {
+      const clientPage = await clientContext.newPage();
+      await signInAsClient(clientPage, seeded.clientEmail);
+      const conversation = await clientPage.request.post(
+        `/api/v1/organisations/${seeded.orgId}/conversations`,
+        { headers: ORIGIN_HEADER, data: { channel: 'website' } },
+      );
+      expect(conversation.status()).toBe(201);
+    } finally {
+      await clientContext.close();
+    }
+
+    await signInViaApi(page, 'tanvir');
+    const facts = await page.request.patch(`/api/v1/organisations/${seeded.orgId}/client-facts`, {
+      headers: ORIGIN_HEADER,
+      data: {
+        primaryOffer: 'Clay dinner sets',
+        primaryObjective: 'More WhatsApp orders',
+        location: 'Khulna',
+        totalBudget: 1_500_000,
+        targetDuration: 'Until Eid',
+      },
+    });
+    expect(facts.ok()).toBe(true);
+
+    const briefStepUrl = `/admin/campaign?organisation=${seeded.orgId}&campaign=${seeded.campaignId}&step=brief`;
+    await page.goto(briefStepUrl);
+    await page.getByRole('button', { name: 'Generate brief' }).click();
+    const missingAlert = page
+      .getByRole('alert')
+      .filter({ hasText: 'Missing required client facts' });
+    await expect(missingAlert.getByRole('listitem')).toHaveText([
+      'Target campaign duration in days or weeks, for example 14 days',
+    ]);
+
+    await missingAlert.getByRole('link', { name: 'Edit client facts in Inbox' }).click();
+    const panel = page.getByRole('complementary', { name: 'About this conversation' });
+    await panel.getByRole('tab', { name: 'Campaign brief' }).click();
+    await panel.getByRole('button', { name: 'Edit Duration' }).click();
+    const duration = panel.getByRole('textbox', { name: 'Value for Duration' });
+    await expect(duration).toHaveValue('Until Eid');
+    await duration.fill('14 days');
+    await panel.getByRole('button', { name: 'Save' }).click();
+    await expect(panel.getByText('14 days', { exact: true })).toBeVisible();
+
+    await page.goto(briefStepUrl);
+    await page.getByRole('button', { name: 'Generate brief' }).click();
+    await expect(page.getByRole('heading', { name: 'Brief v1' })).toBeVisible();
+    // Without a selling point, the key message is the client's own offer.
+    await expect(page.getByRole('definition').filter({ hasText: 'Clay dinner sets' })).toHaveCount(
+      2,
+    );
+  });
+
   test('enforces cross-tenant isolation, Q1 draft hiding, and role permissions via API and UI', async ({
     page,
     browser,
@@ -309,6 +403,16 @@ test.describe('edge and error cases', () => {
 
     // Staff generates a brief on Tenant A (starts in staff_review).
     await signInViaApi(page, 'tanvir');
+    await page.request.patch(`/api/v1/organisations/${orgA.orgId}/client-facts`, {
+      headers: ORIGIN_HEADER,
+      data: {
+        primaryOffer: 'Leather satchels',
+        primaryObjective: 'Drive WhatsApp orders',
+        location: 'Chattogram',
+        totalBudget: 2_500_000,
+        targetDuration: '14 days',
+      },
+    });
     const genRes = await page.request.post(`/api/v1/organisations/${orgA.orgId}/briefs`, {
       headers: ORIGIN_HEADER,
       data: { campaignId: orgA.campaignId },
@@ -365,6 +469,16 @@ test.describe('edge and error cases', () => {
       });
 
       await signInViaApi(page, 'nusrat');
+      await page.request.patch(`/api/v1/organisations/${seeded.orgId}/client-facts`, {
+        headers: ORIGIN_HEADER,
+        data: {
+          primaryOffer: 'Seasonal bakery collection',
+          primaryObjective: 'Increase online orders',
+          location: 'Dhanmondi',
+          totalBudget: 2_000_000,
+          targetDuration: '14 days',
+        },
+      });
       const genRes = await page.request.post(`/api/v1/organisations/${seeded.orgId}/briefs`, {
         headers: ORIGIN_HEADER,
         data: { campaignId: seeded.campaignId },

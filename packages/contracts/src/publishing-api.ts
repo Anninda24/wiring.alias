@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { createPaginatedResponseSchema, PaginationQuerySchema } from './pagination.js';
+import {
+  BooleanQueryParamSchema,
+  createPaginatedResponseSchema,
+  PaginationQuerySchema,
+} from './pagination.js';
 import { RunStageSchema } from './run.js';
 
 const UuidSchema = z.string().uuid();
@@ -29,6 +33,12 @@ export const PublishingCampaignParamsSchema = z.object({
 export const PublishingPostParamsSchema = z.object({
   id: UuidSchema,
   postId: UuidSchema,
+});
+
+export const PublishingResultParamsSchema = z.object({
+  id: UuidSchema,
+  campaignId: UuidSchema,
+  resultId: UuidSchema,
 });
 
 export const PublishingInsightParamsSchema = z.object({
@@ -96,7 +106,10 @@ export const PublishingQueueMissingReasonSchema = z.enum([
 ]);
 export type PublishingQueueMissingReason = z.infer<typeof PublishingQueueMissingReasonSchema>;
 
-export const PublishingQueueQuerySchema = PaginationQuerySchema;
+export const PublishingQueueQuerySchema = PaginationQuerySchema.extend({
+  /** Only campaigns that staff can publish now (`queueStatus: 'ready_to_publish'`). */
+  readyToPublish: BooleanQueryParamSchema.optional(),
+});
 export type PublishingQueueQuery = z.infer<typeof PublishingQueueQuerySchema>;
 
 export const PublishingQueueItemSchema = z.object({
@@ -168,24 +181,60 @@ export const ListPublishedPostsResponseSchema = z.object({
   items: z.array(ApiPublishedPostResponseSchema),
 });
 
+/** The largest number the results columns can hold (PostgreSQL `integer`). */
+export const CAMPAIGN_RESULT_NUMBER_MAX = 2_147_483_647;
+const ResultNumberSchema = NonNegativeIntSchema.max(CAMPAIGN_RESULT_NUMBER_MAX);
+
+const campaignResultsFields = {
+  /** First and last day of the period. Both days are included. */
+  periodFrom: IsoDateTimeSchema,
+  periodTo: IsoDateTimeSchema,
+  spendPoisha: ResultNumberSchema,
+  impressions: ResultNumberSchema,
+  clicks: ResultNumberSchema,
+  messages: ResultNumberSchema,
+};
+
+type CampaignResultsRules = {
+  clicks: number;
+  impressions: number;
+  periodFrom: string;
+  periodTo: string;
+};
+const clicksWithinImpressions = (v: CampaignResultsRules) => v.clicks <= v.impressions;
+const clicksWithinImpressionsError = {
+  message: 'clicks cannot exceed impressions',
+  path: ['clicks'],
+};
+const periodInOrder = (v: CampaignResultsRules) =>
+  Date.parse(v.periodFrom) <= Date.parse(v.periodTo);
+const periodInOrderError = {
+  message: 'periodFrom must not be after periodTo',
+  path: ['periodTo'],
+};
+
 export const RecordCampaignResultsRequestSchema = z
-  .object({
-    periodFrom: IsoDateTimeSchema,
-    periodTo: IsoDateTimeSchema,
-    spendPoisha: NonNegativeIntSchema,
-    impressions: NonNegativeIntSchema,
-    clicks: NonNegativeIntSchema,
-    messages: NonNegativeIntSchema,
-  })
-  .refine((v) => v.clicks <= v.impressions, {
-    message: 'clicks cannot exceed impressions',
-    path: ['clicks'],
-  })
-  .refine((v) => Date.parse(v.periodFrom) <= Date.parse(v.periodTo), {
-    message: 'periodFrom must not be after periodTo',
-    path: ['periodTo'],
-  });
+  .object(campaignResultsFields)
+  .refine(clicksWithinImpressions, clicksWithinImpressionsError)
+  .refine(periodInOrder, periodInOrderError);
 export type RecordCampaignResultsRequest = z.infer<typeof RecordCampaignResultsRequestSchema>;
+
+export const UpdateCampaignResultsRequestSchema = z
+  .object({
+    ...campaignResultsFields,
+    /** `updatedAt` of the result the editor started from, so nobody overwrites a newer change. */
+    expectedUpdatedAt: IsoDateTimeSchema,
+  })
+  .refine(clicksWithinImpressions, clicksWithinImpressionsError)
+  .refine(periodInOrder, periodInOrderError);
+export type UpdateCampaignResultsRequest = z.infer<typeof UpdateCampaignResultsRequestSchema>;
+
+/** Error detail codes of a 409 answer to recording or changing results. */
+export const RESULTS_PERIOD_OVERLAPS = 'RESULTS_PERIOD_OVERLAPS';
+export const RESULTS_CHANGED_BY_OTHERS = 'RESULTS_CHANGED_BY_OTHERS';
+
+export const DeleteCampaignResultsResponseSchema = z.object({ deleted: z.literal(true) });
+export type DeleteCampaignResultsResponse = z.infer<typeof DeleteCampaignResultsResponseSchema>;
 
 export const ApiCampaignMetricsResponseSchema = z.object({
   id: UuidSchema,
@@ -200,6 +249,7 @@ export const ApiCampaignMetricsResponseSchema = z.object({
   ctr: z.number().min(0),
   cpcPoisha: z.number().min(0),
   createdAt: IsoDateTimeSchema,
+  updatedAt: IsoDateTimeSchema,
 });
 export type ApiCampaignMetricsResponse = z.infer<typeof ApiCampaignMetricsResponseSchema>;
 

@@ -172,6 +172,37 @@ describe('briefs PostgreSQL HTTP integration', () => {
       });
       expect(clientGen.status).toBe(403);
 
+      // Without client facts, generateBrief returns 409 listing all 5 missing facts
+      const missingRes = await api.app.request(`/api/v1/organisations/${org.id}/briefs`, {
+        method: 'POST',
+        headers: authHeaders(staff.cookie),
+        body: JSON.stringify({ campaignId: campaign.id }),
+      });
+      expect(missingRes.status).toBe(409);
+      const missingBody = (await missingRes.json()) as {
+        error: { code: string; details?: Array<{ path: string; code?: string }> };
+      };
+      expect(missingBody.error.code).toBe('CONFLICT');
+      expect(missingBody.error.details?.map((d) => d.path)).toEqual([
+        'offer',
+        'goal',
+        'areas',
+        'budget',
+        'duration',
+      ]);
+
+      await api.app.request(`/api/v1/organisations/${org.id}/client-facts`, {
+        method: 'PATCH',
+        headers: authHeaders(staff.cookie),
+        body: JSON.stringify({
+          primaryOffer: 'Handcrafted terracotta dinnerware',
+          primaryObjective: 'Drive wholesale and retail inbox orders',
+          location: 'Rajshahi, Bogura',
+          totalBudget: 3_000_000,
+          targetDuration: '2 weeks',
+        }),
+      });
+
       // Concurrent generateBrief requests serialize via advisory lock: one 201, one 409
       const [r1, r2] = await Promise.all([
         api.app.request(`/api/v1/organisations/${org.id}/briefs`, {
@@ -196,9 +227,10 @@ describe('briefs PostgreSQL HTTP integration', () => {
       expect(body.brief.businessName).toBe('Padma Pottery');
       expect(body.brief.budget).toBe(3_000_000);
       expect(body.brief.durationDays).toBe(14);
+      expect(JSON.stringify(body.brief)).not.toMatch(/Kanchan|Bake House|Dhanmondi/i);
     });
 
-    it('uses ClientFacts and KnowledgeFacts when generating v1', async () => {
+    it('uses ClientFacts, and never a knowledge fact, when generating v1', async () => {
       const owner = await signUpUser('Facts Owner');
       const staff = await signUpUser('Tanvir Ahmed', 'platform_admin');
       const { organisation: org } = await container.tenancy.organisationRepository.createWithOwner({
@@ -225,7 +257,7 @@ describe('briefs PostgreSQL HTTP integration', () => {
       await api.app.request(`/api/v1/organisations/${org.id}/knowledge-facts`, {
         method: 'POST',
         headers: authHeaders(owner.cookie),
-        body: JSON.stringify({ statement: 'Grown in certified organic Sylhet gardens.' }),
+        body: JSON.stringify({ statement: 'Budget and duration: ৳20,000 for 21 days' }),
       });
 
       const campRes = await api.app.request(`/api/v1/organisations/${org.id}/campaigns`, {
@@ -252,7 +284,7 @@ describe('briefs PostgreSQL HTTP integration', () => {
       });
       expect(brief.budget).toBe(2_000_000);
       expect(brief.durationDays).toBe(21);
-      expect(brief.keyMessage).toBe('Grown in certified organic Sylhet gardens.');
+      expect(brief.keyMessage).toBe('Organic tea gift tins from BDT 950');
       expect(brief.tone).toBe('Calm and heritage-proud');
     });
   });
@@ -284,6 +316,18 @@ describe('briefs PostgreSQL HTTP integration', () => {
         body: JSON.stringify({ name: 'Winter Cakes' }),
       });
       const { campaign: campA } = (await campARes.json()) as { campaign: { id: string } };
+
+      await api.app.request(`/api/v1/organisations/${orgA.id}/client-facts`, {
+        method: 'PATCH',
+        headers: authHeaders(staff.cookie),
+        body: JSON.stringify({
+          primaryOffer: 'Custom celebration cakes',
+          primaryObjective: 'More orders via messages',
+          location: 'Dhanmondi, Lalmatia',
+          totalBudget: 3_000_000,
+          targetDuration: '14 days',
+        }),
+      });
 
       const genRes = await api.app.request(`/api/v1/organisations/${orgA.id}/briefs`, {
         method: 'POST',
@@ -428,7 +472,10 @@ describe('briefs PostgreSQL HTTP integration', () => {
       expect(changesBody.brief.clientComment).toBe('Please include Eid cookie gift boxes.');
       expect(changesBody.nextVersion.version).toBe(2);
       expect(changesBody.nextVersion.status).toBe('staff_review');
-      expect(changesBody.nextVersion.keyMessage).toContain('Please include Eid cookie gift boxes.');
+      expect(changesBody.nextVersion.keyMessage).not.toContain(
+        'Please include Eid cookie gift boxes.',
+      );
+      expect(changesBody.nextVersion.keyMessage).not.toContain('Revised per feedback');
 
       const v2 = changesBody.nextVersion;
 
@@ -520,6 +567,55 @@ describe('briefs PostgreSQL HTTP integration', () => {
         ]),
       );
     });
+
+    it('keeps our own approval record out of the next campaign brief', async () => {
+      const owner = await signUpUser('Repeat Owner');
+      const staff = await signUpUser('Repeat Staff', 'platform_admin');
+      const { organisation } = await container.tenancy.organisationRepository.createWithOwner({
+        name: 'Padma Pottery',
+        createdByUserId: owner.id,
+      });
+      const base = `/api/v1/organisations/${organisation.id}`;
+      const post = (cookie: string, path: string, body: unknown) =>
+        api.app.request(`${base}${path}`, {
+          method: 'POST',
+          headers: authHeaders(cookie),
+          body: JSON.stringify(body),
+        });
+      const facts = await api.app.request(`${base}/client-facts`, {
+        method: 'PATCH',
+        headers: authHeaders(staff.cookie),
+        body: JSON.stringify({
+          primaryOffer: 'Clay dinner sets',
+          primaryObjective: 'More WhatsApp orders',
+          location: 'Khulna',
+          totalBudget: 1_500_000,
+          targetDuration: '14 days',
+        }),
+      });
+      expect(facts.status).toBe(200);
+
+      const generateBriefFor = async (name: string) => {
+        const created = await post(owner.cookie, '/campaigns', { name });
+        const { campaign } = (await created.json()) as { campaign: { id: string } };
+        const res = await post(staff.cookie, '/briefs', { campaignId: campaign.id });
+        expect(res.status).toBe(201);
+        return ((await res.json()) as BriefResponseBody).brief;
+      };
+
+      const first = await generateBriefFor('First campaign');
+      for (const cookie of [staff.cookie, owner.cookie]) {
+        expect((await post(cookie, `/briefs/${first.id}/approve`, {})).status).toBe(200);
+      }
+      const recorded = await api.app.request(`${base}/knowledge-facts`, {
+        headers: authHeaders(owner.cookie, false),
+      });
+      expect(JSON.stringify(await recorded.json())).toContain('Approved campaign brief v1');
+
+      const second = await generateBriefFor('Second campaign');
+      expect(second.keyMessage).toBe('Clay dinner sets');
+      expect(JSON.stringify(second)).not.toContain('Approved campaign brief');
+    });
   });
 
   describe('transaction atomicity and OpenAPI docs', () => {
@@ -537,6 +633,18 @@ describe('briefs PostgreSQL HTTP integration', () => {
         body: JSON.stringify({ name: 'Atomic Campaign' }),
       });
       const { campaign } = (await campRes.json()) as { campaign: { id: string } };
+
+      await api.app.request(`/api/v1/organisations/${org.id}/client-facts`, {
+        method: 'PATCH',
+        headers: authHeaders(staff.cookie),
+        body: JSON.stringify({
+          primaryOffer: 'Organic skincare bundle',
+          primaryObjective: 'Increase online orders',
+          location: 'Chattogram',
+          totalBudget: 2_000_000,
+          targetDuration: '14 days',
+        }),
+      });
 
       const genRes = await api.app.request(`/api/v1/organisations/${org.id}/briefs`, {
         method: 'POST',

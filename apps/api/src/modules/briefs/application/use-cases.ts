@@ -32,6 +32,7 @@ import {
 } from '../../campaigns/index.js';
 import type { ClientFactsRepositoryPort, KnowledgeFactsRepositoryPort } from '../../facts/index.js';
 import {
+  findMissingRequiredBriefFacts,
   generateDeterministicBriefV1,
   generateDeterministicBriefV2,
 } from '../domain/brief-generator.js';
@@ -132,11 +133,6 @@ export function createBriefsUseCases(deps: {
     const clientFacts = factsRecord
       ? normalizeClientFactsData(scope.organisationId, factsRecord.data)
       : null;
-    const knowledge = await deps.knowledgeFactsRepository.listByOrganisation(
-      scope,
-      { page: 1, limit: 50 },
-      tx,
-    );
     const organisation = deps.findOrganisationByScope
       ? await deps.findOrganisationByScope(scope, tx)
       : null;
@@ -144,7 +140,6 @@ export function createBriefsUseCases(deps: {
     return {
       organisationName: organisation?.name ?? null,
       clientFacts,
-      knowledgeFacts: knowledge.items,
     };
   }
 
@@ -154,12 +149,6 @@ export function createBriefsUseCases(deps: {
       const accessibleIds = await deps.authorizationEngine.findAccessibleOrganisationIds(
         input.actor,
       );
-      if (!deps.briefRepository.listBriefQueue) {
-        return {
-          items: [],
-          pagination: { page: input.page, limit: input.limit, total: 0, totalPages: 0 },
-        };
-      }
       const { items, total } = await deps.briefRepository.listBriefQueue(accessibleIds, {
         page: input.page,
         limit: input.limit,
@@ -171,10 +160,9 @@ export function createBriefsUseCases(deps: {
             ...item.campaign,
             startedAt: item.campaign.startedAt.toISOString(),
           },
-          brief: {
-            ...item.brief,
-            updatedAt: item.brief.updatedAt.toISOString(),
-          },
+          brief: item.brief
+            ? { ...item.brief, updatedAt: item.brief.updatedAt.toISOString() }
+            : null,
         })),
         pagination: {
           page: input.page,
@@ -320,6 +308,35 @@ export function createBriefsUseCases(deps: {
           }
 
           const context = await loadDeterministicFactContext(scope, tx);
+          const missingFacts = findMissingRequiredBriefFacts(context.clientFacts);
+          if (missingFacts.length > 0) {
+            throw new AuditRejectedError(
+              {
+                actorUserId: input.actor.userId,
+                actorType,
+                action: 'briefs.generate.rejected',
+                outcome: 'rejected',
+                targetType: 'campaign',
+                targetId: campaign.id,
+                requestId: input.requestId,
+                metadata: {
+                  organisationId: scope.organisationId,
+                  reason: 'MISSING_REQUIRED_FACTS',
+                  missingFacts: missingFacts.map((item) => item.key),
+                },
+              },
+              new ConflictError(
+                'Required client facts are missing before generating a brief.',
+                'CONFLICT',
+                missingFacts.map((item) => ({
+                  path: item.key,
+                  code: 'MISSING_REQUIRED_FACT',
+                  message: item.message,
+                })),
+              ),
+            );
+          }
+
           const content = generateDeterministicBriefV1(context);
 
           const created = await deps.briefRepository.createNextVersion(
